@@ -2,9 +2,10 @@
 
 // Render2D::UI -- box-model & block-layout input components.
 //
-// These are the inputs LayoutSystem turns into a ComputedLayout. Batch 1
-// implements vertical block flow with fixed-or-fill width and fixed-or-auto
-// height; percent sizing, min/max clamping, flex and grid are later batches.
+// These are the inputs LayoutSystem turns into a ComputedLayout. The block
+// system implements vertical flow with fill/fixed/percent width, auto/fixed/
+// percent height, and CSS min/max clamping; flex and grid have their own
+// systems built on the same box inputs.
 
 #include "Render2D/UI/Component/UiComponentTraits.hpp"
 
@@ -15,7 +16,18 @@ namespace Render2D::UI {
 // BoxSize.*_mode values.
 inline constexpr U32 kSizeAuto    = 0U; // width: fill parent content; height: fit children
 inline constexpr U32 kSizePx      = 1U; // use the explicit pixel value
-inline constexpr U32 kSizePercent = 2U; // percent of parent (deferred; treated as Auto in batch 1)
+inline constexpr U32 kSizePercent = 2U; // width/height hold a 0..1 fraction of the parent's content box
+
+// Applies CSS min/max clamping to a resolved extent. A min/max of 0 (or
+// negative) means "unset". When both are set and min > max, max wins
+// (CSS 2.2 section 10.4/10.7).
+inline constexpr float clampBoxExtent(float value_, float min_, float max_) noexcept
+{
+    float v = value_;
+    if (min_ > 0.F && v < min_) { v = min_; }
+    if (max_ > 0.F && v > max_) { v = max_; }
+    return v;
+}
 
 // LayoutMode.display values.
 inline constexpr U32 kDisplayBlock       = 0U;

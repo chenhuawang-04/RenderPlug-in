@@ -22,8 +22,12 @@
 // Pass B accumulates child heights into a caller-provided scratch span, so the
 // system never allocates (matching the core's no-hot-path-allocation rule).
 //
-// Batch-1 scope: display:block, fixed-or-fill width, fixed-or-auto height, padding
-// + margin, content-box; no rotation/scale (Transform written with identity TRS).
+// Sizing scope: display:block; width fill/fixed/percent-of-parent-content;
+// height auto/fixed/percent; CSS min/max clamping on both axes; padding +
+// margin, content-box; no rotation/scale (Transform written with identity TRS).
+// A percent HEIGHT resolves only against a definite parent content height
+// (parent sized in px, or a percent chain that bottoms out in px/viewport);
+// against an auto parent it falls back to auto, matching CSS.
 
 #include "Render2D/UI/Component/BoxModel.hpp"
 
@@ -91,20 +95,50 @@ struct LayoutSystem {
             }
 
             // --- Pass A: width + world x (top-down) --------------------------
+            // Also resolves each node's DEFINITE content height (px, or a
+            // percent chain that bottoms out in px/viewport) and stashes it in
+            // bounds[row]'s height slot for pass B. Bottom-up pass B reads the
+            // parent's stash before the parent's own real height is written.
+            // -1 marks "indefinite" (auto somewhere up the chain).
             for (U32 row = 0U; row < count; ++row) {
                 const U32 parent = parents[row];
                 float parent_content_w;
                 float parent_content_world_x;
+                float parent_content_h_def;
                 if (parent == kNoRow) {
                     parent_content_w = viewport_.width;
                     parent_content_world_x = viewport_.world_x;
+                    parent_content_h_def = viewport_.height > 0.F ? viewport_.height : -1.F;
                 } else {
                     parent_content_w = boxWidth(bounds[parent]) - pad[parent].left - pad[parent].right;
                     parent_content_world_x = xf[parent].position_x + pad[parent].left;
+                    parent_content_h_def = boxHeight(bounds[parent]); // pass-A stash
                 }
 
-                const float avail_w = parent_content_w - mar[row].left - mar[row].right;
-                const float width = box[row].width_mode == kSizePx ? box[row].width : avail_w;
+                float width;
+                if (box[row].width_mode == kSizePx) {
+                    width = box[row].width;
+                } else if (box[row].width_mode == kSizePercent) {
+                    width = parent_content_w * box[row].width; // width holds the 0..1 fraction
+                } else {
+                    width = parent_content_w - mar[row].left - mar[row].right; // fill
+                }
+                width = clampBoxExtent(width, box[row].min_w, box[row].max_w);
+
+                // Definite border-box height, then content height for percent children.
+                float height_def = -1.F;
+                if (box[row].height_mode == kSizePx) {
+                    height_def = clampBoxExtent(box[row].height, box[row].min_h, box[row].max_h);
+                } else if (box[row].height_mode == kSizePercent && parent_content_h_def >= 0.F) {
+                    height_def = clampBoxExtent(parent_content_h_def * box[row].height, box[row].min_h, box[row].max_h);
+                }
+                float content_h_def = -1.F;
+                if (height_def >= 0.F) {
+                    content_h_def = height_def - pad[row].top - pad[row].bottom;
+                    if (content_h_def < 0.F) {
+                        content_h_def = 0.F;
+                    }
+                }
 
                 xf[row] = {
                     .source_id = row,
@@ -114,22 +148,36 @@ struct LayoutSystem {
                     .scale_x = 1.F,
                     .scale_y = 1.F,
                 };
-                bounds[row] = {.source_id = row, .bounds = makeAabb2(0.F, 0.F, width, 0.F)}; // height in pass B
+                bounds[row] = {.source_id = row, .bounds = makeAabb2(0.F, 0.F, width, content_h_def)}; // real height in pass B
             }
 
-            // --- Pass B: auto height (bottom-up) -----------------------------
+            // --- Pass B: height (bottom-up) ----------------------------------
             for (U32 row = 0U; row < count; ++row) {
                 scratch[row] = 0.F; // accumulates children outer heights
             }
             for (U32 i = count; i-- > 0U;) {
                 const U32 row = i;
+                const U32 parent = parents[row];
                 const float width = boxWidth(bounds[row]);
-                const float height = box[row].height_mode == kSizePx
-                    ? box[row].height
-                    : pad[row].top + pad[row].bottom + scratch[row];
+
+                float height;
+                if (box[row].height_mode == kSizePx) {
+                    height = box[row].height;
+                } else if (box[row].height_mode == kSizePercent) {
+                    // Parent's pass-A stash is still intact: bottom-up visits
+                    // children before their parent is rewritten.
+                    const float parent_content_h_def =
+                        parent == kNoRow ? (viewport_.height > 0.F ? viewport_.height : -1.F)
+                                         : boxHeight(bounds[parent]);
+                    height = parent_content_h_def >= 0.F
+                        ? parent_content_h_def * box[row].height
+                        : pad[row].top + pad[row].bottom + scratch[row]; // indefinite: auto fallback
+                } else {
+                    height = pad[row].top + pad[row].bottom + scratch[row];
+                }
+                height = clampBoxExtent(height, box[row].min_h, box[row].max_h);
                 bounds[row].bounds = makeAabb2(0.F, 0.F, width, height);
 
-                const U32 parent = parents[row];
                 if (parent != kNoRow) {
                     scratch[parent] += height + mar[row].top + mar[row].bottom;
                 }

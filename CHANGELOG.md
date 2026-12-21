@@ -6,6 +6,29 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — box-model sizing (2026-12-21)
+
+- **Percent sizes + CSS min/max clamping.** `kSizePercent` is now consumed by
+  both layout systems: `BoxSize.width/height` hold a 0..1 fraction of the
+  parent's content box (block) or the container's main/cross extent (flex).
+  Percent heights resolve only down a definite-height chain (px or
+  viewport-rooted percent), falling back to auto against an auto parent, per
+  CSS. `min_w/min_h/max_w/max_h` clamp every sizing mode via the shared
+  `clampBoxExtent` helper (0 = unset; max wins over min); flex clamps base
+  sizes, post-grow main sizes, and stretch cross sizes (no freeze-and-
+  redistribute loop, documented as a first-cut simplification). Grid percent
+  tracks remain out of scope. Tests `render2d.ui.layout_sizing` and
+  `render2d.ui.flex_sizing`; design decision #20.
+
+### Added — examples (2026-12-21)
+
+- **`examples/grid_showcase.cpp`** — a visible end-to-end demo of the layout
+  stack: block flow (page) → flex (sidebar/main split) → CSS Grid (7 cards with
+  spans, center alignment, and an implicit Auto row), painting the computed
+  core `Transform`/`LocalBounds` boxes to a PNG via libpng. Registered as the
+  `render2d.ui.example_grid_showcase` CTest case behind the new
+  `RENDER2D_UI_BUILD_EXAMPLES` option (default ON).
+
 ### Added — Grid layout (2026-12-21)
 
 - **CSS Grid (explicit tracks).** `GridContainer` / `GridItem` components,

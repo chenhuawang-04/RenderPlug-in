@@ -11,7 +11,10 @@
 //
 // Batch-2 scope (decision UI_DESIGN.md §10): direction row/column; justify
 // {start,center,end,space-between}; align-items/-self {start,center,end,stretch};
-// flex-grow free-space distribution. No wrap, shrink, reverse, or order.
+// flex-grow free-space distribution; percent base sizes against the container
+// main/cross extent; CSS min/max clamping on base and flexed sizes (clamped
+// after growth, without the spec's freeze-and-redistribute loop). No wrap,
+// shrink, reverse, or order yet.
 
 #include "Render2D/UI/Component/BoxModel.hpp"
 #include "Render2D/UI/Component/Flex.hpp"
@@ -70,7 +73,7 @@ struct FlexLayoutSystem {
             float sum_main = 0.F;
             float sum_grow = 0.F;
             for (U32 i = 0U; i < count; ++i) {
-                sum_main += baseMain(is_row, box[i], item[i]);
+                sum_main += baseMain(is_row, box[i], item[i], container_main);
                 sum_grow += item[i].grow > 0.F ? item[i].grow : 0.F;
             }
             const float gaps = gap * static_cast<float>(count - 1U);
@@ -94,19 +97,20 @@ struct FlexLayoutSystem {
             // Pass 2: place each child along main, align on cross, write core.
             float cursor = main_origin + offset;
             for (U32 i = 0U; i < count; ++i) {
-                float main_size = baseMain(is_row, box[i], item[i]);
+                float main_size = baseMain(is_row, box[i], item[i], container_main);
                 if (sum_grow > 0.F && item[i].grow > 0.F) {
                     main_size += (item[i].grow / sum_grow) * free;
+                    main_size = clampMain(is_row, box[i], main_size);
                 }
 
                 const U32 align = item[i].align_self == kAlignAuto ? container_.align_items : item[i].align_self;
                 float cross_size;
                 float cross_pos;
                 if (align == kAlignStretch) {
-                    cross_size = container_cross;
+                    cross_size = clampCross(is_row, box[i], container_cross);
                     cross_pos = 0.F;
                 } else {
-                    cross_size = baseCross(is_row, box[i]);
+                    cross_size = baseCross(is_row, box[i], container_cross);
                     cross_pos = align == kAlignCenter ? (container_cross - cross_size) * 0.5F
                               : align == kAlignEnd ? (container_cross - cross_size)
                               : 0.F; // kAlignStart
@@ -138,22 +142,37 @@ struct FlexLayoutSystem {
     }
 
 private:
-    static float baseMain(bool is_row_, const BoxSize<Provider, Dim>& box_, const FlexItem<Provider, Dim>& item_) noexcept
+    static float clampMain(bool is_row_, const BoxSize<Provider, Dim>& box_, float v_) noexcept
     {
-        if (item_.basis >= 0.F) {
-            return item_.basis;
-        }
-        if (is_row_) {
-            return box_.width_mode == kSizePx ? box_.width : 0.F;
-        }
-        return box_.height_mode == kSizePx ? box_.height : 0.F;
+        return clampBoxExtent(v_, is_row_ ? box_.min_w : box_.min_h, is_row_ ? box_.max_w : box_.max_h);
     }
-    static float baseCross(bool is_row_, const BoxSize<Provider, Dim>& box_) noexcept
+    static float clampCross(bool is_row_, const BoxSize<Provider, Dim>& box_, float v_) noexcept
     {
-        if (is_row_) {
-            return box_.height_mode == kSizePx ? box_.height : 0.F;
+        return clampBoxExtent(v_, is_row_ ? box_.min_h : box_.min_w, is_row_ ? box_.max_h : box_.max_w);
+    }
+    static float baseMain(bool is_row_, const BoxSize<Provider, Dim>& box_, const FlexItem<Provider, Dim>& item_,
+                          float container_main_) noexcept
+    {
+        float base;
+        if (item_.basis >= 0.F) {
+            base = item_.basis;
+        } else {
+            const U32 mode = is_row_ ? box_.width_mode : box_.height_mode;
+            const float value = is_row_ ? box_.width : box_.height;
+            base = mode == kSizePx ? value
+                 : mode == kSizePercent ? container_main_ * value // value holds the 0..1 fraction
+                 : 0.F;
         }
-        return box_.width_mode == kSizePx ? box_.width : 0.F;
+        return clampMain(is_row_, box_, base);
+    }
+    static float baseCross(bool is_row_, const BoxSize<Provider, Dim>& box_, float container_cross_) noexcept
+    {
+        const U32 mode = is_row_ ? box_.height_mode : box_.width_mode;
+        const float value = is_row_ ? box_.height : box_.width;
+        const float base = mode == kSizePx ? value
+                         : mode == kSizePercent ? container_cross_ * value
+                         : 0.F;
+        return clampCross(is_row_, box_, base);
     }
 };
 
