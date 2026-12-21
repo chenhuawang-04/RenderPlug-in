@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — Grid layout (2026-12-21)
+
+- **CSS Grid (explicit tracks).** `GridContainer` / `GridItem` components,
+  `Native/GridTemplateStore` (id+generation side table for the variable-length
+  track lists; caller-owned arena + slots, zero internal allocation), and
+  `GridLayoutSystem` (pure span system writing core `Transform` + `LocalBounds`):
+  Px/Fr/Auto tracks, explicit placement or row-major auto-flow with implicit
+  Auto rows, per-axis alignment (stretch/start/center/end). First-cut scope is
+  documented in `Component/Grid.hpp` and `docs/UI_DESIGN.md` decision #19 (no
+  minmax()/repeat()/named lines, no dense packing, no shrink).
+- Tests `render2d.ui.grid_template_store` and `render2d.ui.grid_layout`;
+  `GridContainer`/`GridItem` added to the compile-smoke POD assertions.
+
 ### Added — engineering baseline (Stage 27, 2026-06-21)
 
 - **Repository.** The UI library is now its own git repository; zlib (v1.3.1) and

@@ -31,6 +31,8 @@ static_assert(kIsSupported<Render2D::UI::Opacity<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::Visibility<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::FlexContainer<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::FlexItem<Provider, Dim>>);
+static_assert(kIsSupported<Render2D::UI::GridContainer<Provider, Dim>>);
+static_assert(kIsSupported<Render2D::UI::GridItem<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::TextStyle<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::TextContent<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::ImagePng<Provider, Dim>>);

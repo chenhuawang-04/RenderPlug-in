@@ -291,6 +291,20 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_h264_bitstream PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.h264_bitstream COMMAND render2d_ui_h264_bitstream)
 
+    # Grid: the Native template side table + the explicit-track layout system.
+    # Both are lean (pure POD spans, caller storage -- no Vulkan, no MemoryCenter).
+    add_executable(render2d_ui_grid_template_store tests/grid_template_store_test.cpp)
+    target_link_libraries(render2d_ui_grid_template_store PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_grid_template_store PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_grid_template_store PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.grid_template_store COMMAND render2d_ui_grid_template_store)
+
+    add_executable(render2d_ui_grid_layout tests/grid_layout_test.cpp)
+    target_link_libraries(render2d_ui_grid_layout PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_grid_layout PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_grid_layout PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.grid_layout COMMAND render2d_ui_grid_layout)
+
     # --- end-to-end: the whole pipeline on one real tree ---
     add_executable(render2d_ui_integration tests/integration_test.cpp)
     target_link_libraries(render2d_ui_integration PRIVATE render2d_ui)
