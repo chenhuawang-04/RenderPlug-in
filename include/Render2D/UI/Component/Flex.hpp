@@ -5,10 +5,13 @@
 // UI-only inputs the core has no concept of. FlexLayoutSystem reads them and
 // writes the children's core Transform + LocalBounds (UI_DESIGN.md §1.3).
 //
-// Batch-2 scope: single-line (no wrap) main-axis flow for direction row/column,
+// Scope: multi-line (wrap) main-axis flow for direction row/column,
 // justify-content {start,center,end,space-between}, align-items/-self
-// {start,center,end,stretch}, and flex-grow free-space distribution. shrink,
-// wrap, reverse directions, and content-based basis are later work.
+// {start,center,end,stretch}, flex-grow free-space distribution, and
+// flex-shrink overflow reduction (CSS scaled shrink factor). Line breaking is
+// greedy on base sizes; wrapped lines size their cross axis to the largest
+// item (give items explicit cross sizes -- content-based cross sizing and
+// align-content are later work). Reverse directions and order are later work.
 
 #include "Render2D/UI/Component/UiComponentTraits.hpp"
 
@@ -19,6 +22,10 @@ namespace Render2D::UI {
 // FlexContainer.direction
 inline constexpr U32 kFlexRow    = 0U; // main axis = x
 inline constexpr U32 kFlexColumn = 1U; // main axis = y
+
+// FlexContainer.wrap
+inline constexpr U32 kFlexNoWrap = 0U; // single line (overflow allowed)
+inline constexpr U32 kFlexWrap   = 1U; // greedy line breaking on base main sizes
 
 // FlexContainer.justify (main-axis distribution)
 inline constexpr U32 kJustifyStart        = 0U;
@@ -35,18 +42,18 @@ inline constexpr U32 kAlignAuto    = 4U; // align-self only: defer to container'
 
 template<class Provider, class Dim>
 struct FlexContainer {
-    U32   direction;    // kFlex*
+    U32   direction;    // kFlexRow / kFlexColumn
     U32   justify;      // kJustify*
     U32   align_items;  // kAlign* (not kAlignAuto)
-    U32   wrap;         // reserved (0 = nowrap); wrap is later work
-    float gap_main;
-    float gap_cross;    // reserved until wrap
+    U32   wrap;         // kFlexNoWrap / kFlexWrap
+    float gap_main;     // between items on the main axis
+    float gap_cross;    // between lines when wrapping
 };
 
 template<class Provider, class Dim>
 struct FlexItem {
     float grow;       // share of free main-axis space
-    float shrink;     // reserved (no shrink in batch 2)
+    float shrink;     // overflow reduction weight (CSS scaled shrink factor: shrink x base)
     float basis;      // main-axis base size; < 0 means "use BoxSize main size"
     U32   align_self; // kAlign* incl. kAlignAuto
     U32   order;      // reserved (visual reordering is later work)

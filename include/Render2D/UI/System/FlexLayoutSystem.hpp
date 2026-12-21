@@ -9,12 +9,17 @@
 // Transform/LocalBounds. This composes with the block LayoutSystem -- a container
 // is sized by block flow, then its children are placed by flex.
 //
-// Batch-2 scope (decision UI_DESIGN.md §10): direction row/column; justify
+// Scope (decisions UI_DESIGN.md §10, #21): direction row/column; justify
 // {start,center,end,space-between}; align-items/-self {start,center,end,stretch};
-// flex-grow free-space distribution; percent base sizes against the container
-// main/cross extent; CSS min/max clamping on base and flexed sizes (clamped
-// after growth, without the spec's freeze-and-redistribute loop). No wrap,
-// shrink, reverse, or order yet.
+// flex-grow free-space distribution; flex-shrink overflow reduction with the
+// CSS scaled shrink factor (shrink x base, no freeze-and-redistribute);
+// percent base sizes against the container main/cross extent; CSS min/max
+// clamping on base and flexed sizes. wrap performs greedy line breaking on
+// base sizes; each wrapped line is then laid out independently (justify/grow/
+// shrink per line) and its cross size is the largest item cross in the line
+// (content-based cross sizing and align-content are later work). No reverse
+// or order yet. The line walk is an allocation-free nested loop: line extents
+// are re-derived per line instead of stored.
 
 #include "Render2D/UI/Component/BoxModel.hpp"
 #include "Render2D/UI/Component/Flex.hpp"
@@ -60,6 +65,7 @@ struct FlexLayoutSystem {
             }
 
             const bool is_row = container_.direction == kFlexRow;
+            const bool wraps = container_.wrap == kFlexWrap;
             const float container_main = is_row ? rect_.width : rect_.height;
             const float container_cross = is_row ? rect_.height : rect_.width;
             const float main_origin = is_row ? rect_.world_x : rect_.world_y;
@@ -69,72 +75,116 @@ struct FlexLayoutSystem {
             const auto* const box = box_sizes_.data();
             const auto* const item = flex_items_.data();
 
-            // Pass 1: total base main size + total grow.
-            float sum_main = 0.F;
-            float sum_grow = 0.F;
-            for (U32 i = 0U; i < count; ++i) {
-                sum_main += baseMain(is_row, box[i], item[i], container_main);
-                sum_grow += item[i].grow > 0.F ? item[i].grow : 0.F;
-            }
-            const float gaps = gap * static_cast<float>(count - 1U);
-            float free = container_main - sum_main - gaps;
-            if (free < 0.F) {
-                free = 0.F; // no shrink in batch 2
-            }
+            // Line-at-a-time layout. nowrap is exactly one line spanning all
+            // items, so the single-line behavior is the wrap loop's degenerate
+            // case. Line extents are re-derived per line (no scratch storage).
+            float cross_cursor = cross_origin;
+            U32 line_start = 0U;
+            while (line_start < count) {
+                // Greedy line break on base main sizes.
+                U32 line_end = line_start;
+                float line_main = 0.F;
+                while (line_end < count) {
+                    const float needed = (line_end == line_start ? 0.F : gap)
+                                       + baseMain(is_row, box[line_end], item[line_end], container_main);
+                    if (wraps && line_end > line_start && line_main + needed > container_main) {
+                        break;
+                    }
+                    line_main += needed;
+                    ++line_end;
+                }
+                const U32 line_count = line_end - line_start;
 
-            // justify: only meaningful when there is leftover (no grow consumed it).
-            const float leftover = sum_grow > 0.F ? 0.F : free;
-            float offset = 0.F;
-            float extra_spacing = 0.F;
-            switch (container_.justify) {
-            case kJustifyCenter: offset = leftover * 0.5F; break;
-            case kJustifyEnd: offset = leftover; break;
-            case kJustifySpaceBetween: extra_spacing = count > 1U ? leftover / static_cast<float>(count - 1U) : 0.F; break;
-            case kJustifyStart:
-            default: break;
-            }
+                // Per-line sums + the line's cross size.
+                float sum_base = 0.F;
+                float sum_grow = 0.F;
+                float sum_scaled_shrink = 0.F;
+                float line_cross = 0.F;
+                for (U32 i = line_start; i < line_end; ++i) {
+                    const float base = baseMain(is_row, box[i], item[i], container_main);
+                    sum_base += base;
+                    sum_grow += item[i].grow > 0.F ? item[i].grow : 0.F;
+                    if (item[i].shrink > 0.F) {
+                        sum_scaled_shrink += item[i].shrink * base;
+                    }
+                    const float cross = baseCross(is_row, box[i], container_cross);
+                    if (cross > line_cross) {
+                        line_cross = cross;
+                    }
+                }
+                if (!wraps) {
+                    line_cross = container_cross; // single line: stretch fills the container
+                }
 
-            // Pass 2: place each child along main, align on cross, write core.
-            float cursor = main_origin + offset;
-            for (U32 i = 0U; i < count; ++i) {
-                float main_size = baseMain(is_row, box[i], item[i], container_main);
-                if (sum_grow > 0.F && item[i].grow > 0.F) {
-                    main_size += (item[i].grow / sum_grow) * free;
+                const float gaps = gap * static_cast<float>(line_count - 1U);
+                const float free = container_main - sum_base - gaps;
+
+                // justify: only meaningful on positive leftover no grow consumed.
+                const float leftover = free > 0.F && sum_grow <= 0.F ? free : 0.F;
+                float offset = 0.F;
+                float extra_spacing = 0.F;
+                switch (container_.justify) {
+                case kJustifyCenter: offset = leftover * 0.5F; break;
+                case kJustifyEnd: offset = leftover; break;
+                case kJustifySpaceBetween:
+                    extra_spacing = line_count > 1U ? leftover / static_cast<float>(line_count - 1U) : 0.F;
+                    break;
+                case kJustifyStart:
+                default: break;
+                }
+
+                // Place the line along main, align on cross, write core.
+                float cursor = main_origin + offset;
+                for (U32 i = line_start; i < line_end; ++i) {
+                    float main_size = baseMain(is_row, box[i], item[i], container_main);
+                    if (free > 0.F && sum_grow > 0.F && item[i].grow > 0.F) {
+                        main_size += (item[i].grow / sum_grow) * free;
+                    } else if (free < 0.F && item[i].shrink > 0.F && sum_scaled_shrink > 0.F) {
+                        // CSS scaled shrink factor: shrink x base, so larger
+                        // and heavier items give up more. No redistribution.
+                        main_size += free * (item[i].shrink * main_size) / sum_scaled_shrink;
+                        if (main_size < 0.F) {
+                            main_size = 0.F;
+                        }
+                    }
                     main_size = clampMain(is_row, box[i], main_size);
+
+                    const U32 align = item[i].align_self == kAlignAuto ? container_.align_items : item[i].align_self;
+                    float cross_size;
+                    float cross_pos;
+                    if (align == kAlignStretch) {
+                        cross_size = clampCross(is_row, box[i], line_cross);
+                        cross_pos = 0.F;
+                    } else {
+                        cross_size = baseCross(is_row, box[i], container_cross);
+                        cross_pos = align == kAlignCenter ? (line_cross - cross_size) * 0.5F
+                                  : align == kAlignEnd ? (line_cross - cross_size)
+                                  : 0.F; // kAlignStart
+                    }
+
+                    const float main_world = cursor;
+                    const float cross_world = cross_cursor + cross_pos;
+
+                    const float pos_x = is_row ? main_world : cross_world;
+                    const float pos_y = is_row ? cross_world : main_world;
+                    const float width = is_row ? main_size : cross_size;
+                    const float height = is_row ? cross_size : main_size;
+
+                    out_transforms_[i] = {
+                        .source_id = i,
+                        .position_x = pos_x,
+                        .position_y = pos_y,
+                        .rotation_radians = 0.F,
+                        .scale_x = 1.F,
+                        .scale_y = 1.F,
+                    };
+                    out_bounds_[i] = {.source_id = i, .bounds = makeAabb2(0.F, 0.F, width, height)};
+
+                    cursor += main_size + gap + extra_spacing;
                 }
 
-                const U32 align = item[i].align_self == kAlignAuto ? container_.align_items : item[i].align_self;
-                float cross_size;
-                float cross_pos;
-                if (align == kAlignStretch) {
-                    cross_size = clampCross(is_row, box[i], container_cross);
-                    cross_pos = 0.F;
-                } else {
-                    cross_size = baseCross(is_row, box[i], container_cross);
-                    cross_pos = align == kAlignCenter ? (container_cross - cross_size) * 0.5F
-                              : align == kAlignEnd ? (container_cross - cross_size)
-                              : 0.F; // kAlignStart
-                }
-
-                const float main_world = cursor;
-                const float cross_world = cross_origin + cross_pos;
-
-                const float pos_x = is_row ? main_world : cross_world;
-                const float pos_y = is_row ? cross_world : main_world;
-                const float width = is_row ? main_size : cross_size;
-                const float height = is_row ? cross_size : main_size;
-
-                out_transforms_[i] = {
-                    .source_id = i,
-                    .position_x = pos_x,
-                    .position_y = pos_y,
-                    .rotation_radians = 0.F,
-                    .scale_x = 1.F,
-                    .scale_y = 1.F,
-                };
-                out_bounds_[i] = {.source_id = i, .bounds = makeAabb2(0.F, 0.F, width, height)};
-
-                cursor += main_size + gap + extra_spacing;
+                cross_cursor += line_cross + (wraps ? container_.gap_cross : 0.F);
+                line_start = line_end;
             }
 
             return {.code = SystemStatusCode::Ok, .read_count = count, .write_count = count};

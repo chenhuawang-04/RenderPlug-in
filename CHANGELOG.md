@@ -6,6 +6,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — flex wrap + shrink (2026-12-21)
+
+- **Multi-line flexbox and flex-shrink.** `FlexContainer.wrap` (`kFlexNoWrap` /
+  `kFlexWrap`) performs greedy line breaking on base main sizes; each line is
+  justified/grown/shrunk independently, sized on cross to its largest item,
+  and stacked with `gap_cross` (nowrap is the loop's single-line degenerate
+  case, so single-line behavior is unchanged). Negative free space is now
+  distributed by the CSS scaled shrink factor (`shrink x base`), clamped by
+  min/max without freeze-and-redistribute. The line walk is allocation-free
+  (line extents re-derived per line). Test `render2d.ui.flex_wrap`; design
+  decision #21.
+
 ### Added — box-model sizing (2026-12-21)
 
 - **Percent sizes + CSS min/max clamping.** `kSizePercent` is now consumed by
