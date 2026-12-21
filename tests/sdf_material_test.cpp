@@ -44,12 +44,12 @@ Bg bg(U32 c_) noexcept
 Bd noBorder() noexcept
 {
     return {.width_top = 0.F, .width_right = 0.F, .width_bottom = 0.F, .width_left = 0.F,
-            .color_rgba8 = 0U, .style = UI::kBorderStyleNone};
+            .color_rgba8 = 0U, .style = UI::kBorderStyleNone, .dash_len = 0.F};
 }
 Bd border(float w_, U32 color_, U32 style_) noexcept
 {
     return {.width_top = w_, .width_right = w_, .width_bottom = w_, .width_left = w_,
-            .color_rgba8 = color_, .style = style_};
+            .color_rgba8 = color_, .style = style_, .dash_len = 0.F};
 }
 Rad noRadius() noexcept { return {.tl = 0.F, .tr = 0.F, .br = 0.F, .bl = 0.F, .flags = 0U}; }
 Rad radius(float a_, U32 flags_) noexcept { return {.tl = a_, .tr = a_, .br = a_, .bl = a_, .flags = flags_}; }
@@ -147,6 +147,27 @@ int main()
         R2D_TEST_CHECK(ctx, (m.flags & UI::kSdfMatHasBorder) != 0U && (m.flags & UI::kSdfMatHasRadius) == 0U);
         R2D_TEST_CHECK(ctx, approx(m.border_top, 4.F) && approx(m.border_left, 4.F));
         R2D_TEST_CHECK_EQ(ctx, m.border_color_rgba8, kBlack);
+    }
+
+    // ===== E2) dashed/dotted border: style + dash_len fold into the block ======
+    {
+        Bd dashed = border(4.F, kBlack, UI::kBorderStyleDashed);
+        dashed.dash_len = 12.F;
+        const Sdf m = one(bg(kBlack), dashed, noRadius(), noShadow(), noGrad(), box(80.F, 30.F), matched, code);
+        R2D_TEST_CHECK_EQ(ctx, matched, 1U);
+        R2D_TEST_CHECK(ctx, (m.flags & UI::kSdfMatHasBorder) != 0U);
+        R2D_TEST_CHECK_EQ(ctx, m.border_style, UI::kBorderStyleDashed);
+        R2D_TEST_CHECK(ctx, approx(m.dash_len, 12.F));
+        // dotted without an explicit length: style folds, dash_len stays 0 (default)
+        const Sdf m2 = one(bg(kBlack), border(2.F, kBlack, UI::kBorderStyleDotted), noRadius(), noShadow(), noGrad(), box(80.F, 30.F), matched, code);
+        R2D_TEST_CHECK_EQ(ctx, m2.border_style, UI::kBorderStyleDotted);
+        R2D_TEST_CHECK(ctx, approx(m2.dash_len, 0.F));
+        // no border: style cleared to none
+        const Sdf m3 = one(bg(kBlack), noBorder(), radius(5.F, 0U), noShadow(), noGrad(), box(80.F, 30.F), matched, code);
+        R2D_TEST_CHECK_EQ(ctx, m3.border_style, UI::kBorderStyleNone);
+        // solid: style passes through as solid
+        const Sdf m4 = one(bg(kBlack), border(4.F, kBlack, UI::kBorderStyleSolid), noRadius(), noShadow(), noGrad(), box(80.F, 30.F), matched, code);
+        R2D_TEST_CHECK_EQ(ctx, m4.border_style, UI::kBorderStyleSolid);
     }
 
     // ===== F) style:none -> not a border (inactive if nothing else) ============

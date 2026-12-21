@@ -6,6 +6,23 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — dashed / dotted borders (2026-12-21)
+
+- **SDF dashed and dotted border styles.** `Border` gains `dash_len` (dash
+  on-length / dot centre spacing; 0 = style default of 3x width dashes / 2x
+  width spacing) and the `SdfMaterial` parameter block's two row-0 reserved
+  scalars become `border_style` + `dash_len` (still 128 bytes, same std430
+  mirror). The fragment shader parametrizes the rounded-rect perimeter as arc
+  length (four straights + four quarter arcs, per-corner radii) and modulates
+  the border ring with the dash/dot pattern, fitting the period to the
+  perimeter so dashes distribute evenly. Zone classification uses the nearest
+  boundary feature (corner arc vs. straight edge by penetration depth) because
+  ring pixels sit inside the box. The SPIR-V was regenerated offline with
+  glslc and re-embedded. Tests: `render2d.ui.sdf_material` style/dash folding
+  checks and `render2d.ui.sdf_render` GPU pixel readback for dashed (in-dash
+  red / in-gap transparent / hollow body) and dotted borders; design
+  decision #22.
+
 ### Added — flex wrap + shrink (2026-12-21)
 
 - **Multi-line flexbox and flex-shrink.** `FlexContainer.wrap` (`kFlexNoWrap` /

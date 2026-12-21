@@ -77,9 +77,10 @@ struct Gradient {            // fixed 4 stops; more would go via a Native side t
 // verbatim into the storage buffer (UiSdfRenderRuntime, Phase 3).
 template<class Provider, class Dim>
 struct SdfMaterial {
-    // row 0: box half-extents (centered SDF space), 2 reserved scalars
+    // row 0: box half-extents (centered SDF space) + border dash params
     float half_w, half_h;
-    float reserved_0, reserved_1;
+    U32   border_style; // kBorderStyle* (kBorderStyleNone when no border)
+    float dash_len;     // dash on-length / dot spacing (px); 0 = style default
     // row 1: clamped per-corner radii (px)
     float radius_tl, radius_tr, radius_br, radius_bl;
     // row 2: border widths (px)

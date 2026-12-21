@@ -143,7 +143,8 @@ private:
 
         out_ = {
             .half_w = w * 0.5F, .half_h = h * 0.5F,
-            .reserved_0 = 0.F, .reserved_1 = 0.F,
+            .border_style = has_border ? border_.style : kBorderStyleNone,
+            .dash_len = maxf(border_.dash_len, 0.F),
             .radius_tl = r_tl, .radius_tr = r_tr, .radius_br = r_br, .radius_bl = r_bl,
             .border_top = bt, .border_right = brr, .border_bottom = bb, .border_left = bl,
             .fill_color_rgba8 = bg_.color_rgba8,

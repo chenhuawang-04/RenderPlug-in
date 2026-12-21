@@ -55,7 +55,7 @@ Bg bg(U32 c_) noexcept
 Bd noBorder() noexcept
 {
     return {.width_top = 0.F, .width_right = 0.F, .width_bottom = 0.F, .width_left = 0.F,
-            .color_rgba8 = 0U, .style = UI::kBorderStyleNone};
+            .color_rgba8 = 0U, .style = UI::kBorderStyleNone, .dash_len = 0.F};
 }
 Rad noRadius() noexcept { return {.tl = 0.F, .tr = 0.F, .br = 0.F, .bl = 0.F, .flags = 0U}; }
 Sh noShadow() noexcept
@@ -146,7 +146,52 @@ void runGpu(Render2D::TestSupport::TestContext& ctx_, const Render2DTest::Vulkan
         }
     }
 
-    std::cout << "render2d.ui.sdf_render: SDF rounded-rect + gradient rendered on GPU; pixels verified\n";
+    // --- dashed border: dashes and gaps along the ring -----------------------
+    {
+        Bd dashed = noBorder();
+        dashed.width_top = 4.F;
+        dashed.width_right = 4.F;
+        dashed.width_bottom = 4.F;
+        dashed.width_left = 4.F;
+        dashed.color_rgba8 = kRed;
+        dashed.style = UI::kBorderStyleDashed; // default 12-on / 8-off, fitted
+        const Sdf material = resolveOne(bg(0x00000000U), dashed, noRadius(), noGrad());
+        std::array<U8, kW * kH * 4U> pixels{};
+        const bool ok = runtime.renderRoundedRect(material, kW, kH, std::span<U8>(pixels)) == UI::UiSdfRenderStatus::Ok;
+        R2D_TEST_CHECK(ctx_, ok);
+        if (ok) {
+            // top edge midline (y=6): first dash covers s in [0, ~12.2] from x=4.
+            R2D_TEST_CHECK(ctx_, channel(pixels, 10U, 6U, 0U) > 200U && channel(pixels, 10U, 6U, 3U) > 200U); // in-dash: red
+            R2D_TEST_CHECK(ctx_, channel(pixels, 20U, 6U, 3U) < 60U); // in-gap: transparent
+            R2D_TEST_CHECK(ctx_, channel(pixels, 32U, 32U, 3U) < 60U); // hollow body (no fill)
+        }
+    }
+
+    // --- dotted border: dots on the ring midline ------------------------------
+    {
+        Bd dotted = noBorder();
+        dotted.width_top = 4.F;
+        dotted.width_right = 4.F;
+        dotted.width_bottom = 4.F;
+        dotted.width_left = 4.F;
+        dotted.color_rgba8 = kRed;
+        dotted.style = UI::kBorderStyleDotted; // default 2x width spacing
+        const Sdf material = resolveOne(bg(0x00000000U), dotted, noRadius(), noGrad());
+        std::array<U8, kW * kH * 4U> pixels{};
+        const bool ok = runtime.renderRoundedRect(material, kW, kH, std::span<U8>(pixels)) == UI::UiSdfRenderStatus::Ok;
+        R2D_TEST_CHECK(ctx_, ok);
+        if (ok) {
+            // spacing fits to 8px on the 224 perimeter; dot centres at s = k*8
+            // (x = 4 + s on the top edge midline). The s=0 dot sits exactly on
+            // the zero-radius corner seam -- a degenerate spot, not asserted.
+            R2D_TEST_CHECK(ctx_, channel(pixels, 12U, 6U, 0U) > 200U && channel(pixels, 12U, 6U, 3U) > 200U); // s=8: dot
+            R2D_TEST_CHECK(ctx_, channel(pixels, 20U, 6U, 0U) > 200U && channel(pixels, 20U, 6U, 3U) > 200U); // s=16: dot
+            R2D_TEST_CHECK(ctx_, channel(pixels, 8U, 6U, 3U) < 60U);  // s=4: between dots
+            R2D_TEST_CHECK(ctx_, channel(pixels, 32U, 32U, 3U) < 60U); // hollow body
+        }
+    }
+
+    std::cout << "render2d.ui.sdf_render: SDF rounded-rect + gradient + dashed/dotted border rendered on GPU; pixels verified\n";
 }
 
 } // namespace

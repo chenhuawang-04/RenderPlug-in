@@ -74,6 +74,9 @@ struct Border {
     float width_top, width_right, width_bottom, width_left;
     U32   color_rgba8;
     U32   style; // kBorderStyle*
+    // Dash on-length (dashed) / dot centre spacing (dotted), px.
+    // 0 = style default (3x width dashes / 2x width spacing). Solid ignores it.
+    float dash_len;
 };
 
 inline constexpr U32 kBorderStyleNone   = 0U;

@@ -637,6 +637,7 @@ UI 系统的输出**就是**核心组件,所以直接交给 **Render2D 核心既
 - ✅ **Grid（显式轨道网格）** —— 决策 #19：`GridContainer`（句柄 + 默认对齐）/`GridItem`（0 基轨道索引 + span / `kGridAuto` 全自动）组件 + `Native/GridTemplateStore`（§8 句柄边表：调用方轨道 arena + 槽表、零内部分配、generation 守复用）+ `GridLayoutSystem`（纯 span：显式放置校验 → 行向自动流（可溢出为隐式 Auto 行）→ Px/Auto(内容最大)/Fr(剩余按权重) 轨道求解 → 逐轴对齐写核心 `Transform`+`LocalBounds`；scratch 全由调用方提供，隐式行上界 = 模板行数 + 子项数）。首版边界（同 Flex 批 2 的记法）：无 minmax()/repeat()/命名线/区域、无 dense 回填、部分显式按全自动、多跨项不参与 Auto 内容尺寸、负剩余不收缩。测试 `render2d.ui.grid_template_store` / `grid_layout`。
 - ✅ **盒模型补全：百分比尺寸 + min/max 约束** —— 决策 #20：`kSizePercent` 在块布局（父内容宽/确定高度链）与 Flex（容器主/交叉轴）正式消费，`min_w/min_h/max_w/max_h` 经共享 `clampBoxExtent` 全模式钳制（Flex 含 grow 后钳制，无 freeze-再分配）。测试 `render2d.ui.layout_sizing` / `flex_sizing`。
 - ✅ **Flex wrap + shrink** —— 决策 #21：贪心折行（行高=行内最大交叉、`gap_cross` 行距、逐行 justify/grow），负剩余按 CSS scaled shrink factor（shrink×base）加权收缩并钳 min/max。测试 `render2d.ui.flex_wrap`。
+- ✅ **SDF 虚线/点线边框** —— 决策 #22：`Border.dash_len` + `SdfMaterial` 第 0 行 reserved 槽改作 `border_style/dash_len`（参数块仍 128B），着色器按圆角矩形周长弧长生成 dash/dot 图案并取整拟合周期，GPU 像素回读验证。测试 `render2d.ui.sdf_material` / `sdf_render` 扩展。
 - `Filter`/`ClipPath`、富文本、滚动容器（overflow:scroll 的虚拟化）、可达性(name/role)。
 
 ---
@@ -685,6 +686,8 @@ UI 系统的输出**就是**核心组件,所以直接交给 **Render2D 核心既
 20. ✅ **盒模型补全第一批：百分比尺寸 + min/max 约束（LayoutSystem / FlexLayoutSystem 消费）**。`kSizePercent` 不再"按 Auto 处理"：`BoxSize.width/height` 在 percent 模式下存 **0..1 分数**，块布局 Pass A 按父内容宽解析、Flex 按容器主/交叉轴解析。**百分比高度**遵循 CSS 的"确定高度链"规则：父链是 px、或最终落到 viewport 高度的 percent 才解析，父为 auto 时回退 auto——实现上 Pass A（自顶向下）顺带把每节点的"确定内容高"暂存进 `bounds[row]` 高度槽，Pass B（自底向上）在父被改写前读取该暂存，零额外存储。min/max 走共享辅助 `clampBoxExtent`（0 = 未设，min > max 时 max 胜，CSS 2.2 §10.4/10.7）：块布局两轴全模式钳制；Flex 钳 base、钳 grow 后的最终主轴尺寸、钳 stretch 交叉尺寸（**不做**规范的 freeze-再分配循环，记为首版简化）。Grid 轨道/内容的 percent 涉及循环依赖，本轮不做。测试 `render2d.ui.layout_sizing`（百分宽/高、min/max 钳制、auto 父回退、percent 链穿透）与 `render2d.ui.flex_sizing`（percent base、grow 后钳 max_w、stretch 钳 max_h、percent 交叉轴），全 `-Werror` 通过。
 
 21. ✅ **Flex wrap + shrink 落地**。**wrap**：按 base 主轴尺寸贪心折行（`kFlexNoWrap/kFlexWrap`），每行独立做 justify/grow/shrink，行交叉尺寸 = 行内最大项交叉（stretch 撑到行高；全 auto 交叉的行高为 0，记为首版边界——内容交叉测量与 align-content 是后续），行间走 `gap_cross`。nowrap 即折行循环的单行退化，旧行为逐像素不变。**shrink**：负剩余按 **CSS scaled shrink factor**（shrink × base）加权分摊，结果钳 min/max、不下负，不做冻结-再分配（同 #20 记法）。零分配实现：行边界逐行重推（嵌套循环）而非存储。测试 `render2d.ui.flex_wrap`（两行折行+行高+行间距、等权收缩、加权收缩+min_w 钳制），全 `-Werror` 通过。
+
+22. ✅ **SDF 虚线/点线边框落地**。`Border` 增 `dash_len` 字段（dashed = 实段长 / dotted = 圆点中心距，0 = 样式默认 3×宽 / 2×宽；**纯字段无默认初始化**——Strict POD trait 拒绝默认成员初始化，且 `-Werror` 下 `-Wmissing-designated-field-initializers` 要求全部指派点补字段）。`SdfMaterial` 第 0 行的两个 reserved 槽位就地改作 `border_style` + `dash_len`，**参数块仍 128 字节、std430 镜像不变**；`MaterialResolveSystem` 从 `Border.style/dash_len` 折叠（无边框时 style 归 None）。着色器：新增 `borderArcLength`——把圆角矩形边界参数化为**从顶边左端起顺时针的弧长**（四直边 + 四个四分之一圆弧，逐角半径），虚线/点线按**沿周长的弧长**生成图案；周期按周长**取整拟合**（dash 数四舍五入后均摊），消掉接缝撕裂。关键实现点：环内像素在盒**内部**，区域分类必须用"最近边界特征"（过角心双轴判定角弧，否则比较两轴穿透深度选直边），不能用外点测试。点线 = 环中线上的圆点（弧向 + 径向合成距离）。已知首版简化：弧长在外边界量取，角弧段在环宽方向上略有伸缩；零半径角点处点/段接缝退化（不断言）。`glslc` 离线重编译、SPIR-V 重新嵌入（223 + 2986 词）。测试：`sdf_material` 增 style/dash_len 折叠检查；`sdf_render`（真实 GPU）增虚线（段内红/段间透明/空心体）与点线（点上红/点间透明）像素回读，24 checks 全过。
 
 ---
 
