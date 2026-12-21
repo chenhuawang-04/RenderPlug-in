@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to Render2D::UI are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to
+follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added — engineering baseline (Stage 27, 2026-06-21)
+
+- **Repository.** The UI library is now its own git repository; zlib (v1.3.1) and
+  libpng (v1.6.58) are registered as pinned shallow submodules.
+- **Discipline tooling.** `.clang-tidy` inherited from the core (naming enforced as
+  errors); `scripts/scan_constraints.sh` enforcing no `std::vector`, no direct Vulkan
+  memory API, and no UI-local math structs — with an explicit, anti-rot-checked
+  exemption for the two documented self-device video leaves
+  (`UiVideoYcbcrSampler.hpp`, `VulkanVideoDecodeRuntime.hpp`); `CMakePresets.json`
+  with `clang-ninja-debug` (full) and `clang-ninja-lean` (Vulkan-free) presets.
+- **CI.** `.github/workflows/ci.yml`: always-on portable checks (constraint scan,
+  conflict markers, preset validity) and a hosted full-build tier that checks out the
+  pinned core (`v0.1.0`) + fast_math and runs configure → build → `ctest` for both
+  presets, plus clang-tidy.
+- **Docs.** This README + CHANGELOG; `docs/UI_DESIGN.md` moved into this repository
+  and promoted from draft v0.1 to design baseline v1.0 (future contract changes
+  require an ADR).
+
+### Known issues
+
+- `render2d.ui.video_decode_hw` fails (not skips) on the current dev machine:
+  `configureH264` hard-errors instead of returning `Unsupported`, so the test's
+  graceful-skip path is not taken. Pre-existing; unrelated to the Stage 27 tooling.

@@ -1,0 +1,681 @@
+# Render2D::UI 组件库设计案
+
+> 状态：设计基线 v1.0 ·日期：2026-06-21（由草案 v0.1（2026-06-20）升级：组件/系统/原生 runtime 已按本文落地，
+> 后续契约变更须经 ADR 并同步本文；本文随 `2D/ui` 仓库版本化）
+> 基座：Render2D（C++23 header-only `INTERFACE` 库，Vulkan-native 2D 渲染模块）
+> 命名空间：`Render2D::UI`
+
+---
+
+## 0. 一句话愿景
+
+**没有"标签"，只有"实体 + 组件"。**
+
+- 每一个 HTML 元素（`<div>` `<button>` `<img>` …）退化为一个**裸实体（Entity）**。
+- 区分一个实体"是什么"的，不再是 tag 名字，而是它**身上挂了哪些组件**。
+- 每一条 CSS 属性（或一组内聚的属性）退化为一个 **Strict-POD 组件**。
+- 文字 / 图像 / 视频 / 音频作为额外的**多媒体内容组件**补全现代 HTML 的表达力。
+- `id` / `class` / `name` 作为 **Tag 组件**，用于选择器、特效与查询。
+- HTML 的"内层元素事件触发外层"（事件冒泡）这一**树形语义**，用 ECS 的扁平化思想还原为**父链数据 + 一次线性上行遍历**。
+
+这一层完全建立在 Render2D 之上：`Render2D::UI` **依赖** `Render2D` 核心，核心**完全不知道** UI 的存在（符合核心 `CLAUDE.md` 中"UI 是宿主引擎的活、不在核心范围内"的边界）。
+
+---
+
+## 1. 与 Render2D 核心一致的硬约束（继承，不可违反）
+
+UI 组件必须遵守核心同样的纪律，否则无法干净地下沉到核心渲染流：
+
+1. **Strict POD**：`is_trivial && is_standard_layout && is_trivially_copyable && is_aggregate`。
+   - ❌ 不得有 `std::string` / `std::vector` / `std::span` 成员、构造/析构/虚函数/RAII。
+   - 成员只能是 `U32` / `I32` / `U64` / `float` / 定长数组 / 核心 POD 数学类型（`Vec2`/`Mat3`/`Aabb2`）。
+2. **颜色一律打包**为 `U32 color_rgba8`（与核心 `Sprite::color_rgba8` 同构）。
+3. **资源 / 字符串 / 变长数据一律用 `id + generation` 句柄**，实体绝不直接持有资源；变长数据放在 Native 侧的边表（side table）里（与核心 `TextureRef`/`MaterialRef` 同构）。
+4. **System 无状态**：`std::span<const T>` 进、`std::span<T>` 出，返回 `SystemResult`，热路径不分配、不碰 ECS 存储、不调 Vulkan。
+5. **命名约定**（`.clang-tidy` 强制，warnings-as-errors）：
+   - 类型/命名空间/枚举值 `UpperCamelCase`；成员/变量 `lower_snake_case`；
+   - 函数参数尾下划线 `xxx_`；常量 `k` + `UpperCamelCase`。
+6. **内存**：UI 自有动态数组用 `Render2D::McVector<T>`，**绝不引入 `std::vector`**。
+
+### 1.1 UI 组件保留 `<Provider, Dim>` 模板（已定）
+
+与核心**完全对齐**：每个 UI 组件都是 `template<class Provider, class Dim> struct Xxx`。
+
+- **理由（已拍板）**：UI 系统要**直接读写核心组件**（`Render2D::Transform<Provider, Dim>` 等，§1.3），
+  Provider/Dim 这两个编译期 tag 必须**贯穿到底**,UI 系统才能直接实例化并写同一 tag 的核心模板组件,无需任何翻译。
+- 当前唯一合法实例化仍是 `VulkanNativeProvider + Dim2`，由 `SupportedRenderDomain<Provider, Dim>` 门控。
+- UI 本地 concept `UiComponent<Provider, Dim, T>`（语义同核心 `StrictPodComponent`）守住 POD 红线，
+  并复用核心的 `SupportedRenderDomain` 做域门控——与核心 `ComponentTraits` 写法一致。
+
+> 因此下文 §2 所有 `struct Xxx { ... }` 都应读作 `template<class Provider, class Dim> struct Xxx { ... }`；
+> 为减少噪音，字段级草案省略了模板头与 `ComponentTraits` 特化，但落地时每个组件都按核心范式补齐
+> （前向声明进 `ComponentFwd.hpp`、特化 `UiComponentTraits<Provider, Dim, T>`）。
+
+### 1.2 这是一个纯组件库：不含 ECS、不管生命周期（已定）
+
+`Render2D::UI` **只提供组件(数据)与系统(纯函数)**，是一个**通用组件库**：
+
+- ❌ **不自带 ECS 存储**、不做实体创建/销毁、不管理生命周期、不持有"世界"对象。
+  这些一律是**宿主的职责**——和核心把 ECS 列为"out of scope、宿主引擎的活"完全同一立场。
+- ✅ **生产环境**直接对接宿主引擎的 ECS。
+- ✅ **测试环境**直接复用 **Render2D 已提供的薄测试 ECS**（`Render2D` 的 `tests/support/MiniEcs.hpp` / `HostLikeEcs`），
+  不在 UI 库里另造一套。
+- 所有 UI 系统**只吃 `std::span`**，对"实体从哪来、怎么存"一无所知——这正是它能同时跑在测试 ECS
+  与宿主 ECS 上的原因。
+- 推论：组件里的 `parent` / `first_child` 等只是**实体 id 引用(数据)**，UI 库**不负责**在增删实体时维护这些链接的一致性——那是宿主 ECS / 场景层的事；UI 库只**消费**已经建立好的层级关系。
+
+### 1.3 直接复用核心渲染组件，不做翻译 / 无 Bridge（已定，最重要）
+
+UI 实体**直接携带核心的渲染组件**(`Render2D::Transform` / `LocalBounds` / `Sprite` / `Text` / `RenderLayer` / `WorldTransform`)，UI 系统**就地写入**这些核心组件;核心渲染流水线随后**零改动、零胶水**地消费同一批组件。**不存在中间翻译类型,也不存在 Bridge / Lowering 模块。**
+
+- **核心渲染器是消费者,不是作者**:`Transform→Bounds→Culling→…→Sprite→Batch` 把*已填好值*的核心组件变成像素。它不知道这些值从哪来——位置、尺寸、颜色、事件全是上层算出来的。**UI 系统就是"算出这些值并写进核心组件"的那层。**
+- **三分**:
+  - **复用(输出)**:核心已有概念的,直接读写核心组件——位置/尺寸 → `Transform`+`LocalBounds`;填充/背景 → `Sprite`;文本 → `Text`;z序 → `RenderLayer`;含 skew 的变换 → `WorldTransform.affine`(Mat3)。
+  - **UI 独有(输入)**:核心没有概念的——层级、tag、盒模型(`BoxSize`/`Padding`/`Margin`/`Border`/`LayoutMode`)、CSS 输入(`Opacity`/`Visibility`/`Background` 作为 CSS 简写)、事件(`Interactable`/`EventMask`/`InputState`)。它们是**输入**,不是任何核心类型的副本。
+  - **删除**:`ComputedLayout`(=`Transform`+`LocalBounds`)、`UiTransform`(=`Transform`/`WorldTransform`)、`UiToCoreLowering` Bridge 模块。
+- **依赖方向**仍单向 `Render2D::UI` → `Render2D`;核心零感知。`<Provider,Dim>` 贯穿到底(§1.1)正是为了让 UI 系统能直接实例化并写核心模板组件。
+- **一个元素 → 多个图元(1:N)**:一个 CSS 盒子常要画 背景+边框+阴影,但一个实体只挂一个 `Sprite`。**方案 A(已定)**:单 `Sprite` 方块 + 把 border/圆角/阴影/渐变塞进 `SpriteMaterialBinding` 的材质参数,片元用 SDF 画(现代 UI 渲染器的标准做法,1:1、无生命周期问题)。文本天然走核心 `Text`(同一实体同时挂 `Sprite`+`Text`,ECS 合法)。
+
+---
+
+
+## 2. 组件总目录（CSS = 组件）
+
+所有组件位于 `Render2D::UI`，按域分文件。下面给出**字段级草案**（最终以代码为准）。
+约定：`*_mode` / `*_flags` 字段是打包的枚举/位标志；`kNoEntity = 0xFFFFFFFF` 作为实体哨兵。
+
+### 2.1 身份与层级（扁平化的骨架）—— `Component/Hierarchy.hpp`
+
+这是整套扁平化方案的核心。树不再以指针/嵌套存在，而是以**组件数据**存在。
+
+```cpp
+namespace Render2D::UI {
+
+// 每个 UI 实体必挂。承载实体自身的稳定标识。
+struct Node {
+    U32 entity_id;        // 在 UI 世界内的稳定 id
+    U32 generation;       // 槽位复用检测（与核心 id+generation 同构）
+    U32 flags;            // bit: enabled / visible_self / dirty_layout / dirty_style ...
+};
+
+// 扁平化的树：只用「父链 + 兄弟双链 + 预计算 depth」表达层级。
+// 关键：冒泡只需要「向上的父链」，所以 parent 是一等公民；
+//      children 用侵入式链表（first_child / next_sibling）表达，避免 POD 里放变长数组。
+struct Hierarchy {
+    U32 parent;           // 父实体 id；根节点为 kNoEntity
+    U32 first_child;      // 头孩子；无则 kNoEntity
+    U32 last_child;       // 尾孩子（便于 append）
+    U32 next_sibling;     // 下一个兄弟
+    U32 prev_sibling;     // 上一个兄弟
+    U32 child_count;      // 直接子节点数（缓存）
+    U32 depth;            // 根=0，预计算；用于「按深度排序的线性遍历」与路径长度上界
+    U32 flags;
+};
+```
+
+> **为什么这样就够了**：HTML 嵌套的语义需求只有两类——
+> (a) **布局**需要"自顶向下"遍历 → 用 `first_child/next_sibling` 或"按 `depth` 升序的线性扫描"；
+> (b) **事件冒泡**需要"自底向上"遍历 → 用 `parent` 直接上行。
+> 两者都不需要把"子集合"塞进组件里，从而保住 POD。详见 §4。
+
+### 2.2 Tag 组件（ID / CLASS / NAME）—— `Component/Tag.hpp`
+
+**id / class / name 在本库里就是裸数字 `U32`（已定）。**
+编辑器里作者写的是字符串（`#main`、`.card`），但字符串→数字的 lowering 是**另一个编译器项目**的职责；
+到了运行时（也就是本库看到的一切），它们**全部已经是数字 id**。因此：
+
+- 本库**没有 `StringInternTable`、不做任何字符串处理**，把这些字段当普通整数比较即可。
+- 选择器匹配 = 比两个 `U32` 是否相等，极快、无碰撞、无查表。
+- **测试也直接用数字** id/class/name，不出现字符串。
+
+```cpp
+struct ElementId {                 // #id，文档内唯一
+    U32 id;                        // 编译器已 lower 成的数字 id（0 = 无）
+};
+
+struct ClassList {                 // class="..."
+    static constexpr U32 kMaxClasses = 8;
+    U32 class_id[kMaxClasses];     // 定长，最多 8 个；没有溢出路径
+    U32 count;                     // 实际数量；count > kMaxClasses 视为非法输入（报错）
+};
+
+struct Name {                      // name=...（表单/查询语义）
+    U32 name;                      // 数字 id（0 = 无）
+};
+```
+
+### 2.3 盒模型与布局 —— `Component/BoxModel.hpp`
+
+```cpp
+struct BoxSize {
+    float width;  float height;
+    float min_w;  float min_h;
+    float max_w;  float max_h;
+    U32 width_mode;   // Px / Percent / Auto / FitContent ...
+    U32 height_mode;
+};
+
+struct Padding { float top, right, bottom, left; };
+struct Margin  { float top, right, bottom, left; }; // 允许负值；auto 由 flags 表达
+
+struct Border {
+    float width_top, width_right, width_bottom, width_left;
+    U32   color_rgba8;
+    U32   style;      // None / Solid / Dashed / Dotted
+};
+
+struct BorderRadius { float tl, tr, br, bl; }; // 像素或百分比由 flags 决定
+
+struct LayoutMode {
+    U32 display;      // Block / Inline / InlineBlock / Flex / Grid / None
+    U32 position;     // Static / Relative / Absolute / Fixed / Sticky
+    U32 box_sizing;   // ContentBox / BorderBox
+    U32 overflow_x;   // Visible / Hidden / Scroll / Clip
+    U32 overflow_y;
+};
+
+struct Offset {       // position!=static 时生效
+    float top, right, bottom, left;
+    U32 edge_flags;   // 哪些边是 auto / 已设置
+};
+
+struct ZIndex { I32 value; }; // 下沉到核心 RenderLayer / sort_key
+```
+
+### 2.4 Flex / Grid —— `Component/Flex.hpp`
+
+```cpp
+struct FlexContainer {
+    U32 direction;    // Row / RowReverse / Column / ColumnReverse
+    U32 justify;      // FlexStart / Center / SpaceBetween / SpaceAround / SpaceEvenly ...
+    U32 align_items;  // Stretch / FlexStart / Center / FlexEnd / Baseline
+    U32 wrap;         // NoWrap / Wrap / WrapReverse
+    float gap_main;
+    float gap_cross;
+};
+
+struct FlexItem {
+    float grow;
+    float shrink;
+    float basis;      // 负值表示 auto
+    U32   align_self; // Auto + 同 align_items 取值
+    U32   order;
+};
+```
+
+> Grid 的 `grid-template-*` 是变长的 → 走边表句柄（`GridTemplate { U32 template_handle; }`），列入 §11 第二批。
+
+### 2.5 视觉外观 —— `Component/Visual.hpp`
+
+```cpp
+struct Background {
+    U32   color_rgba8;
+    U32   texture_id;          // 背景图（来自图像组件解码结果）
+    U32   texture_generation;
+    U32   repeat;              // NoRepeat / RepeatX / RepeatY / Repeat
+    U32   size_mode;           // Auto / Cover / Contain / Stretch
+    float pos_x, pos_y;
+};
+
+struct Opacity { float value; };          // 0..1，下沉时折进 rgba 的 alpha
+
+struct BoxShadow {
+    float offset_x, offset_y, blur, spread;
+    U32   color_rgba8;
+    U32   flags;               // bit0: inset
+};
+
+struct Outline {
+    float width, offset;
+    U32   color_rgba8;
+    U32   style;
+};
+
+struct Gradient {              // 定长 4 个色标；更多走边表
+    U32   type;                // Linear / Radial / Conic
+    float angle;
+    U32   stop_color[4];
+    float stop_pos[4];
+    U32   stop_count;
+};
+
+struct Visibility { U32 visible; }; // visible / hidden（占位但不绘）；区别于 display:none
+```
+
+> `border-radius` / `box-shadow` / `gradient` / `filter` 需要片元着色器支持。**更正**:核心
+> `SpriteMaterialBinding` 只是*绑定*(material_id/pipeline_id),**不携带材质参数**,且核心**无任何 SDF
+> 着色器**、Render2D 只读。故由 UI 库自持参数块与管线:`MaterialResolveSystem` 把这些 CSS 输入物化成
+> UI 侧 `SdfMaterial`(扁平 std430 参数块),门控 `Native::UiSdfRenderRuntime` 用自带 SDF 着色器在 GPU 上画
+> (同 PNG 的 CPU 解码→门控 GPU 上传两段式;§10、决策 #15)。
+
+### 2.6 变换 —— 直接用核心 `Transform` / `WorldTransform`（无 UI 类型）
+
+**不再有 `UiTransform`**(§1.3)。元素的平移/旋转/缩放由 `LayoutSystem`/动画系统直接写核心 `Render2D::Transform`(position/rotation/scale);CSS `transform` 含 **skew** 时(核心 `Transform` 无 skew)直接写核心 `Render2D::WorldTransform.affine`(Mat3)。`transform-origin` 在系统内换算,不单独存组件。
+
+
+### 2.7 过渡与动画 —— `Component/Animation.hpp`
+
+```cpp
+struct Transition {
+    U32   property_mask;  // 监听哪些属性变化（位掩码：Opacity/Transform/Background...）
+    float duration;
+    float delay;
+    U32   easing;         // Linear / EaseIn / EaseOut / EaseInOut / Cubic(handle)
+};
+
+struct Animation {
+    U32   keyframe_set;   // 句柄 -> Native 侧 KeyframeStore（@keyframes 是变长的）
+    float duration;
+    float delay;
+    U32   iteration;      // 次数；0xFFFFFFFF = infinite
+    U32   direction;      // Normal / Reverse / Alternate / AlternateReverse
+    U32   easing;
+    U32   play_state;     // Running / Paused
+    float elapsed;        // 由 AnimationSystem 推进（时间状态，仍是 POD）
+};
+```
+
+### 2.8 排版 —— `Component/Typography.hpp`
+
+对接核心已有的 Stage 19 文本子系统（`Text` / `GlyphRun` / `FontRef` …）。
+
+```cpp
+struct TextStyle {
+    U32   font_ref_id;
+    U32   font_generation;
+    float font_size;
+    U32   weight;          // 100..900
+    U32   style;           // Normal / Italic / Oblique
+    U32   color_rgba8;
+    float line_height;
+    float letter_spacing;
+    float word_spacing;
+    U32   align;           // Left / Right / Center / Justify
+    U32   decoration;      // None / Underline / LineThrough / Overline（位标志可叠加）
+    U32   transform;       // None / Uppercase / Lowercase / Capitalize
+    U32   white_space;     // Normal / NoWrap / Pre / PreWrap / PreLine
+    U32   overflow;        // Clip / Ellipsis
+};
+```
+
+### 2.9 多媒体内容组件（"这个实体承载什么"）—— `Component/Media.hpp`
+
+它们只持有句柄；真正的解码 / 解复用 / 播放在 Native 运行时里完成（实体绝不持资源，符合核心铁律）。
+
+```cpp
+struct TextContent {              // 文字内容（区别于 TextStyle 的"怎么画"）
+    U32 text_handle;             // -> Native 侧 TextBuffer（UTF-8，变长）
+    U32 byte_length;
+    U32 codepoint_count;
+    U32 flags;                   // 是否可选中 / 富文本等
+};
+
+struct ImagePng {                // 默认先只做 PNG
+    U32   asset_id;              // 源 PNG 资产句柄
+    U32   asset_generation;
+    U32   texture_id;            // 解码后纹理（id+generation）
+    U32   texture_generation;
+    U32   natural_width;         // 原始像素尺寸
+    U32   natural_height;
+    U32   load_state;            // Unloaded / Loading / Ready / Failed
+    U32   flags;
+};
+
+// 视频（VideoMp4）暂不做 —— 见 §10 延后批次。接口位置预留，第一/二批不实现。
+
+struct AudioClip {
+    U32   asset_id;
+    U32   asset_generation;
+    float volume;                // 0..1
+    float playback_pos_s;
+    float duration_s;
+    U32   play_state;
+    U32   loop_flag;
+    U32   flags;
+};
+```
+
+> 配套 Native 运行时：`PngDecodeRuntime` / `AudioRuntime`（`Mp4DecodeRuntime` 延后）。
+> 图像帧→纹理走核心既有的上传环（`UploadCommand` / `VulkanUploadRingRuntime`），bump `texture_generation`，下游 sprite 自然刷新；这天然复用了核心"id+generation 失效检测"。
+
+### 2.10 交互与事件 —— `Component/Interaction.hpp`
+
+```cpp
+struct Interactable {
+    U32 pointer_events;   // Auto / None（none 则跳过命中测试）
+    U32 hit_shape;        // Rect / RoundedRect / Circle / AlphaMask
+    U32 flags;
+};
+
+struct EventMask {
+    U32 bubble_mask;      // 在「冒泡阶段」监听的事件类型位掩码
+    U32 capture_mask;     // 在「捕获阶段」监听的事件类型位掩码
+    U32 handler_set;      // -> Native 侧回调表句柄（回调本身不是 POD）
+    U32 flags;
+};
+
+struct InputState {       // 由事件系统写、样式系统读 —— 支撑 :hover/:active/:focus 伪类
+    U32 state_flags;      // Hovered / Pressed / Focused / Disabled / Checked ...
+    U32 hover_path_flags; // 是否因「后代被 hover」而间接 hover（CSS 祖先 :hover 语义）
+};
+```
+
+### 2.11 布局产出 —— 直接写核心 `Transform` + `LocalBounds`（无 UI 类型）
+
+**不再有 `ComputedLayout`**(§1.3)。`LayoutSystem` 把算出的世界位置写进核心 `Render2D::Transform.position`(平移,TRS 其余为单位),把盒子尺寸写进核心 `Render2D::LocalBounds.bounds`(局部 `Aabb2`,原点在左上角 `(0,0)`-`(w,h)`)。世界矩形由**核心 `BoundsSystem`** 从 `Transform`+`LocalBounds` 算出 `WorldBounds`,`HitTestSystem` 直接读它。内容盒 = `LocalBounds` 减去 `Padding`,按需在系统内现算,不单独存。
+
+
+---
+
+## 3. 实体 = "HTML 元素"的还原
+
+不再有 `<div>`。一个实体"是"什么，由它的组件组合决定。示例对照：
+
+| 传统 HTML | 实体携带的组件组合 |
+|---|---|
+| `<div class="card">` | `Node` `Hierarchy` `ClassList` `LayoutMode` `BoxSize` `Padding` `Margin` `Background` `Border` `BorderRadius` |
+| `<img src="a.png">` | `Node` `Hierarchy` `BoxSize` `ImagePng`（解码后产 `Background`/sprite） |
+| `<button id="ok">OK</button>` | `Node` `Hierarchy` `ElementId` `LayoutMode` `BoxSize` `Background` `Border` `TextStyle` `TextContent` `Interactable` `EventMask` `InputState` |
+| `<audio src="a.mp3">` | `Node` `Hierarchy` `AudioClip` |
+| 纯文本节点 | `Node` `Hierarchy` `TextStyle` `TextContent` |
+
+**好处**：增删能力 = 增删组件；查询"所有可点击的卡片" = 对 `(ClassList, Interactable)` 做 archetype 查询。没有 tag 继承体系，没有虚函数派发。
+
+---
+
+## 4. 核心难题：扁平化下的"内层触发外层"（事件冒泡）
+
+### 4.1 问题本质
+
+在树形引擎里，"内层元素的事件触发外层处理器"是**隐式**的——它就是函数调用栈：处理完子节点的 handler，调用栈回到父节点继续。
+ECS 是**扁平数组**，没有调用栈式的嵌套，组件之间没有指针穿插。那"内层→外层"怎么发生？
+
+### 4.2 扁平化思路：把"嵌套关系"变成"数据"，把"冒泡"变成"一次上行线性遍历"
+
+冒泡在语义上**只需要"向上的祖先链"**。而祖先链恰好就是 `Hierarchy.parent` 的反复跟随。所以：
+
+> **关键洞见**：树形引擎用调用栈隐式表达冒泡；ECS 用 `parent` 链 + 预计算 `depth` **显式**表达。
+> 冒泡不需要"子集合"，只需要"父链"，因此完全不破坏 POD，也不需要堆上指针追逐。
+
+### 4.3 事件路由算法（`EventRouteSystem`，无递归、无堆遍历）
+
+输入：一个指针/键盘事件 + 命中点。全程在扁平 span 上操作。
+
+```text
+1) 命中测试 (HitTestSystem)
+   遍历所有 (核心 WorldBounds, Interactable) 且 pointer_events!=None 的实体，
+   用 world rect / 形状测试命中，按 z（ZIndex / 核心 sort_key）取「最上层」实体 = target。
+
+2) 构建传播路径 (沿 parent 上行，O(depth))
+   path[0] = target
+   e = target
+   while (Hierarchy[e].parent != kNoEntity):
+       e = Hierarchy[e].parent
+       path.push(e)        // path 是定长栈缓冲；上界 = max_depth（已知，见下）
+   // path = [target, parent, grandparent, ..., root]
+
+3) 捕获阶段 (Capture, 外 → 内)：逆序遍历 path（root → target）
+   for e in reverse(path):
+       if EventMask[e].capture_mask & event.type:
+           dispatch(e, Capture)         // 记账到事件结果，不直接调用用户代码于热路径
+           if event.stop_propagation: return
+
+4) 目标阶段 (Target)：
+   dispatch(target, AtTarget)
+
+5) 冒泡阶段 (Bubble, 内 → 外)：正序遍历 path（target → root）  ← 这就是「内层触发外层」
+   for e in path:
+       if EventMask[e].bubble_mask & event.type:
+           dispatch(e, Bubble)
+           if event.stop_propagation: return
+```
+
+- **`stopPropagation()`**：在事件记录上置位 → 循环立即 `return`，上层不再收到。
+- **`preventDefault()`**：同理置位，供默认行为系统（如链接跳转、表单提交）查询。
+- **`dispatch` 不在热路径直接执行用户回调**：System 保持无状态/无副作用，它只把
+  `(entity, phase, event)` 三元组写进**输出 span**（一个 `DispatchedEvent` 流）；
+  回调的实际执行由 Native 侧 `handler_set` 表在 System 之外消费。这保住了"System 不产生外部副作用"的纪律。
+
+### 4.4 为什么不存 children 也能做布局（自顶向下）
+
+布局需要自顶向下。两种等价手段，二选一或并用：
+
+- **侵入式链表**：`first_child` → `next_sibling` 链，DFS/BFS 不用堆分配。
+- **按 depth 排序的线性扫描**（推荐主路径）：把实体按 `Hierarchy.depth` 升序排一次（核心已有 `SortSystem` 的同款思路），则"父一定排在子之前"。布局只需对 span 从前往后扫一遍，父的核心 `Transform`/`LocalBounds` 必已就绪。**纯线性、缓存友好、零递归**——这正是 ECS 扁平化相对树遍历的性能红利。
+
+### 4.5 路径缓冲的上界（避免变长/分配）
+
+`depth` 已预计算，UI 世界维护一个 `kMaxUiDepth`（如 64）。传播路径用定长栈数组 `U32 path[kMaxUiDepth]`，**永不堆分配**，超限则按错误（`SystemStatusCode::InvalidInput`）拒绝——与核心"U32 上界 + 拒绝超限输入"的风格一致。
+
+### 4.6 顺带解决的两个"嵌套副作用"
+
+1. **祖先 `:hover` 语义**（CSS 里 hover 子元素，祖先也算 hover）：在第 2 步得到 path 后，
+   对 path 上每个实体置 `InputState.hover_path_flags`，下一帧 `StyleResolveSystem` 即可应用祖先的 `:hover` 规则。一次上行遍历顺手完成，无需额外结构。
+2. **外层遮挡内层的命中错位**：命中测试按 z 取最上层，避免"外层背景吃掉了内层按钮的点击"。
+
+---
+
+## 5. 样式解析与层叠（CSS 选择器如何落到组件上）
+
+两种模型，**推荐"解析期物化"模型**：
+
+- 选择器只是**作者侧的书写便利**。**第一批只支持 `#id` 与 `.class` 两种选择器**（已定）；
+  `:hover`/`:active`/`:focus` 等伪类、后代/子代组合选择器**第一批延后,批 2 已补上**（`InputState` 组件第一批先就位、解析器不消费,批 2 起消费它做伪类匹配；属性选择器与祖先伪类如 `.menu:hover .item` 仍延后。见下、§10 与决策 #13）。
+- `StyleResolveSystem` 是一个独立 pass：读取样式表资产（规则集）+ 实体的 `ElementId` / `ClassList`，
+  **按数字 id 相等做匹配**（id/class 在运行时都是 `U32`，§2.2），按**特异性/层叠**计算出胜出值，
+  然后**把具体的样式组件写/覆盖到实体上**（如直接写出最终的 `Background` / `BoxSize` / `TextStyle`）。
+- 此后所有下游系统**只读具体组件**，热路径里**没有任何选择器匹配**。
+
+> 收益：选择器匹配是离散的、可增量的（只有 dirty 实体重算）；渲染/布局/命中热路径保持纯数据。这与核心"系统只吃 POD span"的哲学一致。
+
+层叠优先级（高→低）：`!important` > 内联值（直接挂在实体上的）> 特异性 > 源序 > 继承值 > 初始值。**批 2 起特异性按 CSS `(id,class,type)` 位值打包进一个 `U32`**,后代/子代组合选择器把复合中各简单选择器的特异性**相加**（`.menu .item` 高于裸 `.item`），伪类按一个 class 级计入；**内联自成一个层叠层**,故再高特异性的复合也不会越过实体自带的内联值。`!important` 用规则句柄上的 flag 表达。（属性选择器进入层叠仍是后续批次的事。）
+
+---
+
+## 6. 系统流水线（镜像核心的 staged pipeline）
+
+全部 `span<const T>` → `span<T>`、无状态、热路径不分配：
+
+```text
+StyleResolveSystem   选择器(#id/.class) + 层叠 → 物化具体样式输入(+ 直接写核心 Sprite.color / RenderLayer)
+        ↓
+LayoutSystem         BoxModel + Hierarchy → 直接写核心 Transform + LocalBounds（按 depth 升序线性扫描）
+        ↓
+UiTransformSystem    Transform2D（CSS transform 含 skew；核心 Transform 是 TRS，无法表达剪切）
+                     → 后乘进核心 WorldTransform.affine（在核心 TransformSystem 之后、BoundsSystem 之前；就地）
+        ↓
+[核心 BoundsSystem]  核心 Transform + LocalBounds → 核心 WorldBounds        ← 复用,非 UI 系统
+        ↓
+HitTestSystem        指针 + 核心 WorldBounds → target 实体
+        ↓
+EventRouteSystem     §4 的捕获/目标/冒泡，输出 DispatchedEvent 流
+        ↓
+PaintSystem          Background/Opacity/Visibility → 直接写核心 Sprite
+                     TextStyle + TextContent       → 直接写核心 Text
+        ↓
+MaterialResolveSystem  Border/BorderRadius/BoxShadow/Gradient + 核心 LocalBounds
+                     → UI 侧 SdfMaterial 参数块(圆角钳制/%解析/特征旗标);
+                       门控 Native::UiSdfRenderRuntime 在 GPU 上以 SDF 片元着色器消费
+        ↓
+AnimationSystem /
+TransitionSystem     按 dt 推进 → 回写核心 Transform / Sprite / 样式输入（驱动下一帧重解析）
+```
+
+UI 系统的输出**就是**核心组件,所以直接交给 **Render2D 核心既有流水线**(零胶水):
+`Transform → Bounds → Culling → CommandBuild → DrawCommand → SpriteInstance → Batch → Encode → Submit`（文本走 `TextDirty → GlyphRunBuild → … → GlyphBatch`）。
+
+---
+
+## 7. 与核心的关系：直接复用核心组件（无 Bridge）
+
+**没有 Bridge / Lowering 层。**(决策见 §1.3) UI 系统直接读写核心组件:
+
+| UI 系统 | 直接写入的核心组件 |
+|---|---|
+| `LayoutSystem` | `Transform`(world 平移) + `LocalBounds`(盒子尺寸) |
+| `PaintSystem` | `Sprite`(填充色 + 纹理,opacity 折进 alpha) |
+| (batch 2) Paint 材质 | `SpriteMaterialBinding`(border/圆角/阴影/渐变) |
+| (batch 2) 文本 | `Text` |
+| `StyleResolveSystem` | 物化 CSS 输入;颜色/层级可直接写 `Sprite`/`RenderLayer` |
+
+- 依赖方向：`Render2D::UI` → `Render2D`（单向）。**核心零改动、零感知**。
+- `<Provider,Dim>` 贯穿到底(§1.1)使 UI 系统能直接实例化并写核心模板组件——这正是"无需翻译"的前提。
+- 这也正是核心 `CLAUDE.md` 设想的合并方式：UI 作为宿主侧上层,直接生产核心渲染契约要求的组件。
+
+---
+
+## 8. 变长数据的统一处置（POD 红线的总规则）
+
+凡是变长的，组件只存 `handle(id+generation)`，实体放 Native 边表：
+
+| 变长数据 | 组件字段 | Native 边表 |
+|---|---|---|
+| 文本内容(UTF-8) | `TextContent.text_handle` | `TextBuffer` |
+| `@keyframes` | `Animation.keyframe_set` | `KeyframeStore` |
+| grid 模板 | `GridTemplate.template_handle` | `GridTemplateStore` |
+| 事件回调 | `EventMask.handler_set` | `HandlerTable` |
+| PNG/音频源 | `*.asset_id` | `PngStore` / `AudioStore` |
+
+全部沿用核心 `id+generation` 失效检测：槽位复用后旧句柄因 generation 不符而被拒。
+
+> **已落地 ✅**：`TextBuffer`(UTF-8,`Native/TextBuffer.hpp`)与音频 PCM 边表(`Native/AudioRuntime.hpp`,即上表 `AudioStore`)均按本范式实现——调用方提供 arena + 槽表、运行时零内部分配、generation 守复用(决策 #16)。`PngStore` 的源字节由宿主持有、`PngDecodeRuntime` 消费(§9.1)。`KeyframeStore` / `GridTemplateStore` / `HandlerTable` 仍随各自特性延后。
+
+> 注意：**id/class/name 不在此表**——它们在运行时就是裸数字（§2.2），不是变长数据、不进边表。
+> 字符串↔数字的转换是上游编译器项目的事，与本库无关。
+
+---
+
+## 9. 建议的目录结构（放在 superproject，不动 Render2D submodule）
+
+```
+2D/
+├─ Render2D/                      # submodule（只读，不改）
+└─ ui/                            # 新库 Render2D::UI（依赖 Render2D::Render2D）
+   ├─ CMakeLists.txt
+   ├─ include/Render2D/UI/
+   │  ├─ UI.hpp                   # 公共伞头（不得 include Native/SDL/解码后端）
+   │  ├─ Component/               # 只有「核心没有」的 UI 输入组件;复用核心组件不在此重定义
+   │  │  ├─ UiComponentTraits.hpp
+   │  │  ├─ Hierarchy.hpp  Tag.hpp  BoxModel.hpp  Flex.hpp  Visual.hpp
+   │  │  ├─ Animation.hpp  Typography.hpp  Media.hpp  Interaction.hpp
+   │  ├─ Event/
+   │  │  └─ Event.hpp             # UiEvent / DispatchedEvent（系统 I/O,非组件）
+   │  ├─ System/                  # 直接读写核心组件,无 Bridge
+   │  │  ├─ StyleResolveSystem.hpp  LayoutSystem.hpp  PaintSystem.hpp
+   │  │  ├─ HitTestSystem.hpp  EventRouteSystem.hpp
+   │  │  ├─ AnimationSystem.hpp  TransitionSystem.hpp
+   │  └─ Native/                  # 解码/边表运行时（内部 target，伞头不暴露）
+   │     ├─ TextBuffer.hpp  KeyframeStore.hpp
+   │     ├─ PngDecodeRuntime.hpp  AudioRuntime.hpp   # Mp4DecodeRuntime 延后
+   │     └─ HandlerTable.hpp
+   └─ tests/                      # CTest: render2d.ui.<feature>；复用 Render2D 的 tests/support 薄 ECS
+```
+
+> 没有 `Bridge/` 目录,也没有 `Computed.hpp`/`Transform.hpp`(UI 版)——布局/绘制直接写核心
+> `Transform`/`LocalBounds`/`Sprite`(§1.3、§7)。
+> 与核心隔离纪律一致：解码后端（PNG/音频）像核心的 FreeType/SDL 一样，**只经内部 target 暴露，绝不从公共伞头 `UI.hpp` include**。
+
+### 9.1 PNG 解码依赖：libpng + zlib（已定）
+
+`PngDecodeRuntime` 后端用 **libpng + zlib**（成熟、高性能的工业标准；非测试脚手架级的 stb）。
+
+- 按 Render2D 核心的 **三层依赖解析范式**接入（与 FreeType/HarfBuzz/SDL 同构）：
+  ①复用宿主已定义的 target（`zlibstatic` / `ZLIB::ZLIB` / `png_static`）→ ② `add_subdirectory` 本地 checkout（submodule 即 pin）→ ③ FetchContent 不需要（submodule 已是 pin）。
+- 作为 **git submodule** 钉版引入：`ui/third_party/zlib`（v1.3.1）、`ui/third_party/libpng`（v1.6.58）；`.gitmodules` 标 `ignore = dirty`（zlib 的 CMake 会就地改写源树的 `zconf.h`，属构建产物）。
+- 编译为静态库，藏在内部 target `render2d_ui_png_runtime_support` 后，**绝不从公共伞头暴露**——和核心把 FreeType/SDL 锁在内部 target 的隔离纪律一致。落地细节：libpng 强制走自带的 `scripts/pnglibconf.h.prebuilt`（`PNG_LIBCONF_HEADER`，免 AWK/genout），并以 `ZLIB::ZLIB`→`zlibstatic` 别名 + 预置 `ZLIB_*` cache 变量满足 libpng 的 `find_package(ZLIB REQUIRED)`。
+- 仅 `src/Native/PngDecodeRuntime.cpp` 这一个 TU include libpng 头（用 libpng 1.6 的**简化读 API** `png_image_*` → RGBA8，自动处理调色板/灰度/tRNS/16-bit）。
+- **CPU 解码与 GPU 上传分两半,现已全部落地 ✅**：
+  - `PngDecodeRuntime` 把 PNG 字节解成 **RGBA8 像素、写进调用方提供的缓冲**（运行时零分配,故不拖 McVector/MemoryCenter,保住 fast_math-only 的精简构建）。测试 `render2d.ui.png_decode` 解一张内嵌 2×2 RGBA PNG,验逐像素 + 错误路径。
+  - ⚠ **设计更正(已据此实现)**：纹理填充**不走** `UploadCommand` / `VulkanUploadRingRuntime`——经核实那是**每帧 sprite 实例**上传到 GPU buffer 的设施,不是纹理。真正的纹理上传是核心 `VulkanResourceRuntime` 的 buffer→image 拷贝（`createBufferRef → writeBuffer → createImageRef → transitionImageLayout → recordCopyBufferToImage`,见核心 `tests/asset_scene_render_test.cpp`）,**需要活的 Vulkan device + MemoryCenter**。
+  - GPU 半边 = `Native::UiImageUploadRuntime`(内部 target `render2d_ui_vulkan_support`),组合核心 `VulkanResourceRuntime`/`Command`/`Sync`/`Submit`：`uploadRgba8(像素,w,h)` 同步一次性 record→submit→waitFence,把 RGBA8 解码像素灌进一张 `TRANSFER_DST|SAMPLED|TRANSFER_SRC` 的采样 `VkImage`,返回核心 `ImageRef`;`fillReady` 据此填 `ImagePng.texture_id/generation` + `kImageReady`;**精简侧** `ImageBindSystem`(纯 span POD,无 Vulkan)再把 id+generation 盖到元素的核心 `Sprite` 上——这就是"下游 Sprite 凭 id+generation 失效刷新"的接缝。
+  - 测试 `render2d.ui.image_upload`：CPU-always 部分验 `ImageBindSystem`(只盖 `kImageReady` 行,无设备也跑);GPU 部分(无设备则跳过,同核心 `vulkan_*` 的"无 GPU 即过"约定)解 2×2 PNG → 上传 → **回读逐字节等于解码像素** → `fillReady` → 绑到 `Sprite`,打通"解码→上传→ImagePng→Sprite"。在本机真实 GPU 上跑通(24 checks)。
+  - **构建升级(单向门,已隔离)**：仅当 `RENDER2D_UI_BUILD_VULKAN_RUNTIME`(默认 ON)时 `add_subdirectory(../Render2D)`(强制核心 `TESTS/BENCHMARKS/FONT_RUNTIME/PRESENT_HOST/INSTALL` 全 OFF,只取 header-only `Render2D::Render2D` + MemoryCenter/fast_math/Vulkan),并产出内部 INTERFACE target `render2d_ui_vulkan_support`。精简的 `render2d_ui` 目标**原封不动**,11 个纯 POD 测试仍只挂 fast_math + 核心头、无需 Vulkan SDK;只有 `UiImageUploadRuntime` 及绑它的那一个测试见 Vulkan,**绝不从伞头 `UI.hpp` 暴露**——与单 TU libpng 同构的隔离。
+> **本库不含 ECS**（§1.2）：上面没有 `World`/`Storage` 之类——实体存储由宿主（生产）或 Render2D `tests/support` 的薄 ECS（测试）提供。
+
+---
+
+## 10. 落地分批建议
+
+**第一批（MVP，证明哲学跑通）—— 已完成 ✅**
+- UI 输入组件:`Node` / `Hierarchy` / `ElementId` / `ClassList` / `Name` / `LayoutMode` / `BoxSize` / `Padding` / `Margin` / `Border` / `ZIndex` / `Background` / `Opacity` / `Visibility` / `Interactable` / `EventMask` / `InputState`
+- 系统(直接读写核心组件):`LayoutSystem`(块布局→核心 `Transform`+`LocalBounds`) / `HitTestSystem`(读核心 `WorldBounds`) / `EventRouteSystem`(冒泡) / `PaintSystem`(→核心 `Sprite`) / `StyleResolveSystem`(**仅 #id / .class**)
+- 测试(复用 Render2D `tests/support` 薄 ECS,全部 `-Werror` 通过):
+  `render2d.ui.compile_smoke` / `event_bubbling` / `layout_block` / `style_resolve` / `paint_sprite`
+- **未做(进第二批)**:`TextStyle`/`TextContent`/`ImagePng` 组件 + 文本/PNG 写核心 `Text`/`Sprite`、`Native::TextBuffer`/`PngDecodeRuntime`。
+
+**第二批 —— 已完成 ✅**
+- ✅ Flexbox:`FlexContainer`/`FlexItem` + `FlexLayoutSystem`(row/column、justify、align、grow)→ 核心 `Transform`+`LocalBounds`
+- ✅ 文本:`TextStyle`/`TextContent` + `TextSystem` → 核心 `Text`(句柄式,UTF-8 缓冲延后)
+- ✅ 动画:`Transition` + `AnimationSystem`(缓动、插值、完成清旗)
+- ✅ 选择器扩展:伪类 `:hover/:active/:focus`(消费 `InputState`,`StyleResolveSystem` 已支持)
+- ✅ `ImagePng` 组件 + `PngDecodeRuntime`(libpng+zlib submodule，**CPU 解码** → RGBA8，写入调用方缓冲)；测试 `render2d.ui.png_decode`(§9.1)
+- ✅ `ImagePng` 的 **GPU 纹理上传**：`Native::UiImageUploadRuntime`(核心 `VulkanResourceRuntime` buffer→image) → 填 `ImagePng.texture_id/generation`+`kImageReady` → 精简 `ImageBindSystem` 盖到核心 `Sprite`;门控 `add_subdirectory(Render2D)` 接 Vulkan(§9.1)；测试 `render2d.ui.image_upload`(真实 GPU 回读逐字节验过)
+- ✅ `BorderRadius`/`BoxShadow`/`Gradient` → SDF 材质(CPU + GPU 两半皆落地):**更正**——核心
+  `SpriteMaterialBinding` 仅是绑定、不带参数,核心无 SDF 着色器、且只读,故 UI 自持参数块与管线。**CPU 半**:`Component/Material.hpp`
+  (`BorderRadius`/`BoxShadow`/`Gradient` + 扁平 std430 `SdfMaterial` 参数块)+ `MaterialResolveSystem`(纯 span:圆角 CSS
+  重叠钳制、%解析、特征旗标、无特征即 inactive 回退 Sprite);测试 `render2d.ui.sdf_material`(39 checks)。**GPU 半**:
+  `ui/shaders/sdf.{vert,frag}`(圆角矩形 SDF + 边框环 + 投影 + 线性/径向渐变,IQ rounded-box)离线 `glslc` 编译→嵌入
+  `Native/UiSdfShaders.hpp`;门控 `Native/UiSdfRenderRuntime`(组合核心 `Pipeline`/`Descriptor`/`Resource`/`Command`/`Sync`/`Submit`,
+  **参数走存储缓冲**——核心 `VulkanPipelineRuntime` 无 push constant;全屏 quad 离屏画+回读);测试 `render2d.ui.sdf_render`
+  (真实 GPU 渲染圆角矩形+渐变,回读验圆角剪掉、中心填充、渐变红→蓝)。门控隔离同 `UiImageUploadRuntime`,绝不入伞头。
+- ✅ `Native::TextBuffer`、`AudioClip` + `AudioRuntime`(精简 CPU 边表,调用方存储、零内部分配,同 PNG 解码的精简哲学,绝不拖 McVector/MemoryCenter):**`Native/TextBuffer.hpp`** 是 `TextContent` 背后的 UTF-8 变长边表——单一 `buffer_id` 标识的连续 UTF-8 arena,`intern` 以 bump 方式追加并发 `(id+generation)` 句柄,`fillContent` 把槽位 `(buffer_id,offset,size,codepoint_count)` 盖进 `TextContent`(**1:1 映射核心 `Text` 的 utf8 字段**,`TextSystem` 直接转发字形流水线),generation 守槽位复用(释放-重用后旧句柄判 `StaleHandle`,同核心 `id+generation` 失效检测);测试 `render2d.ui.text_buffer`(63 checks)。**`Component/Media.hpp`** 补 `AudioClip` 组件(§2.9,Strict POD,入伞头)。**`Native/AudioRuntime.hpp`** 是 `AudioClip` 背后的 PCM 边表 + 播放运行时:`intern`/`resolve`/`fillClip`(填 `duration_s`)是同 TextBuffer 的句柄式边表;`advance`(纯状态机:推进 playhead、到时循环或停)+ `mix`(**确定性软件混音器**——已知 PCM 入、精确混音样本出:增益/逐样本求和/饱和钳制/playhead 偏移/循环/交错立体声),全程无设备即可验(同核心 `vulkan_*` 的"无 GPU 即过"约定,但这里**根本不碰设备**);无第三方编解码——宿主喂已解码 PCM(音频解码/解复用同 MP4 视频延后),同 TextBuffer 被喂已合法的 UTF-8;测试 `render2d.ui.audio_runtime`(75 checks)。两边表同 `PngDecodeRuntime` 隔离在 `Native/`、**绝不入伞头**,精简 fast_math-only 构建原封不动(已知简化:bump-only arena 释放不回收字节、混音假设各 clip 与输出同采样率/声道数无重采样)。
+- ✅ 后代/子代组合选择器：`StyleResolveSystem` 增 `combinator`/`ancestor_*`(带默认成员初始化,旧规则构造免改) + 带 `parent_rows_`(父行索引,沿用 `LayoutSystem` 约定)的 `resolve` 重载,后代沿祖先链上溯、子代仅看直接父；特异性改 CSS 位值打包、内联自成层叠层;测试 `render2d.ui.combinator_selector`(17 checks)
+- ✅ CSS `transform` 含 skew → 核心 `WorldTransform.affine`：`Transform2D` 组件(authored translate/scale/rotate/skew + transform-origin,inactive 即跳过免 zero-scale 退化) + `UiTransformSystem`(纯 span)把元素本地仿射 `T(O)·T(t)·R·K·S·T(-O)`(skew=CSS `skew()` 剪切,fast_math 无 helper 故内联) **后乘进核心 `WorldTransform.affine`**——世界摆位仍由核心 `TransformSystem`/布局负责,UI 只贡献本地 CSS 变换;测试 `render2d.ui.ui_transform`(35 checks)
+- 新测试(全 `-Werror` 通过):`render2d.ui.flex_layout` / `text_system` / `transition` / `pseudo_class` / `combinator_selector` / `ui_transform` / `sdf_material` / `text_buffer` / `audio_runtime` / `png_decode` / `image_upload` / `sdf_render`
+
+**端到端整合测试 —— 已完成 ✅(地基验收)**
+- `render2d.ui.integration`(50 checks):在**一棵真实 3 层树**(扁平、按 depth 升序的行列)上**按序跑完整条流水线**,验证系统之间的**接缝**(单系统测试看不到的部分):
+  `StyleResolve(#id/.class)` → `LayoutSystem`→核心 `Transform`+`LocalBounds` → 核心 `TransformSystem`→`WorldTransform` → 核心 `BoundsSystem`→`WorldBounds` → `HitTest`(命中最深的 label) → `EventRoute`(PointerDown 冒泡 label→button→root) → 沿命中路径置 `:hover` → **`StyleResolve` 再跑(交互闭环合上,`.btn:hover` 胜出)** → `PaintSystem`→核心 `Sprite`(button 变色、header opacity 折进 alpha) → `TextSystem`→核心 `Text`。
+- ✅ `render2d.ui.ecs_integration`(42 checks):把**同一条流水线的核心产出**(`Transform`/`LocalBounds`/`Sprite`/`Text`)**散射进核心 `tests/support/MiniEcs`**(代世实体表),再用核心自带的 `gatherRenderInputs` 稀疏→稠密 gather 喂核心 `TransformSystem`/`BoundsSystem`,**按实体句柄回读**验证(CSS 颜色落到某实体的 `Sprite`);并验扁平数组做不到的**代世生命周期**——销毁节点后它自动从 gather 出的渲染集消失、旧句柄读回 null、空槽以 +1 generation 回收。门控同 `image_upload`(`MiniEcs` 头部即 `RenderVector.hpp`,依赖 `MemoryCenter`;本测试 CPU-only,无设备)。
+- **关键约束记录**:`integration` 用扁平 `std::array` 行列(本就等于 `gatherRenderInputs` 的稠密列输出),刻意**不引** `MiniEcs`——后者头部即 `#include RenderVector.hpp`,会把 `MemoryCenter`+`Vector_New` 拖进 UI 的精简构建(只挂 `fast_math`)。GPU 上传阶段(门控 `RENDER2D_UI_BUILD_VULKAN_RUNTIME`)把 `MemoryCenter` 引入构建后,`ecs_integration` 即补上"走真实 ECS"的那一半(挂该 vulkan 门控目标);UI 库**不自造 ECS**,直接复用核心 `MiniEcs`(§1.2)。稀疏 ECS→稠密列的 gather 亦由核心 `render2d.mini_ecs_pipeline` 覆盖。
+
+**第三批 —— 进行中**
+- **`VideoMp4` + 视频流水线（MP4 视频）** —— 按"**系统 = ECS 阶段(动词,纯 POD span→span)、Native 运行时 = 它驱动的资源(设备 + 变长态)**"分阶段落地(同 PNG 的解码/上传两段式、`AudioRuntime` 的"自持播放、延后编解码"):
+  - ✅ **阶段 1：编解码无关的播放骨架**。`Component/Media.hpp` 补 `VideoMp4` 组件(= `ImagePng`(每帧纹理句柄) ∪ `AudioClip`(playhead/时钟),Strict POD,入伞头) + `kVideo{Stopped,Playing,Paused}`/`kVideo{Unloaded,Loading,Ready,Failed}`。`System/VideoClockSystem.hpp`(纯 span POD,**无设备、确定性**)即"调度 = 组件 + 系统":`advance(dt)` 自由运行时钟(推进 playhead、到时 `loop`/`stop`)、`sync(master_times)` 锁定主时钟(playhead 追**音频主时钟**——音频卡顿比丢帧更刺耳,故音轨为主),两者皆 `current_frame = floor(pos·fps)`,帧号前跳 >1 即隐式**丢帧**、不变即**重复**,`write_count` = 需重传的视频数(同 `ImageBindSystem` 语义)。测试 `render2d.ui.video_clock`(55 checks)。
+  - ✅ **阶段 2：解复用 + 解码系统**。`Native/Mp4Demux.hpp`(**手写 ISO-BMFF 解析,零第三方依赖、CPU、调用方输出数组、零内部分配**):两段式 `readInfo`(走 moov/trak/mdia/.../stbl 取首个视频轨的 codec/宽高/timescale/duration/sample_count + avcC/hvcC 配置字节范围)+ `extractSamples`(`stsc×stsz×stco×stts×ctts×stss` **扁平化**为每帧 `{offset,size,is_sync,dts,pts}`,单趟、全程边界校验);`VideoDemuxSystem`(纯 POD)把 `VideoSourceInfo`(经 `Mp4Demux::timing` 算秒/帧率)盖到 `kVideoLoading` 行→`kVideoReady`/`Failed`。`Native/Mp4DecodeRuntime.hpp`:**解码帧环**——generation 守的句柄、环命中去重、最旧逐出、调用方像素 arena/槽表(零内部分配,同 `AudioRuntime`);**编解码接缝**=确定性合成 YUV420(`synthesizeYuv420`),真 H.264/H.265(Vulkan Video 硬解最优 / 软解回退)是**唯一**的替换点,环/句柄/上层系统逐字节不变(同 `AudioRuntime`"自持帧管理、延后编解码")。`VideoDecodeSystem`(纯 POD)产出每帧解码工作单(每个 ready 非 stopped 行一条 `VideoDecodeRequest` 带时钟选的 `current_frame`),同核心 command-build 系统。测试 `render2d.ui.mp4_demux`、`render2d.ui.video_decode`。
+  - ✅ **阶段 3:色彩转换 + GPU 上传系统**。`System/VideoColorConvertSystem.hpp`(纯 POD,**无设备、确定性**):平面 YUV420→紧致 RGBA8(ITU-R BT.601 限幅,最近邻色度),按手算黑/白/纯红逐像素验。**复用最大化的取舍**:色彩转换落 CPU(而非上传期 GPU 着色器)后,产出的 RGBA8 **原样喂既有 `UiImageUploadRuntime`**(RGBA8→采样 `VkImage`,新增 `fillReadyVideo` 盖 `VideoMp4` 纹理句柄)与 `VideoBindSystem`(纯 POD,**结构同 `ImageBindSystem`**,因源组件类型不同而独立)——视频因此**零新增 Vulkan/SPIR-V**;GPU YUV→RGB 着色器是已记录的后续优化。测试 `render2d.ui.video_upload`(门控,真实 GPU 上把合成帧 YUV→RGBA8 上传+回读逐字节验过)。**已知简化(记为后续)**:每帧新建 `VkImage`(纹理环复用待做)、BT.601 限幅/最近邻色度(BT.709/全幅/双线性待做)、合成解码器(真 codec 待门控引入)。
+- Grid、`Filter`/`ClipPath`、富文本、滚动容器（overflow:scroll 的虚拟化）、可达性(name/role)。
+
+---
+
+## 11. 决策记录
+
+**已拍板（2026-06-20）**
+1. ✅ UI 组件**保留 `<Provider, Dim>` 模板**，贯穿到底（§1.1）。
+2. ✅ 本库**不含 ECS、不管生命周期**；生产用宿主 ECS，测试复用 Render2D `tests/support` 薄 ECS（§1.2）。
+3. ✅ 第一批选择器**仅 `#id` 与 `.class`**（§5）。
+4. ✅ MP4 视频**延后**到第三批；第一批多媒体为 Text / PNG（音频运行时进第二批）（§2.9、§10）。
+5. ✅ `ClassList` **固定 8 个、无溢出路径**，`count > 8` 直接报错（§2.2）。
+6. ✅ PNG 解码用 **libpng + zlib**（成熟高性能，按核心三层依赖范式以 submodule 引入），不用 stb（§9.1）。
+7. ✅ **id/class/name 在本库即裸数字 `U32`**；字符串↔数字转换是上游编译器项目的职责，本库与测试只用数字，
+   **不含 `StringInternTable`、不做任何字符串处理**（§2.2、§8）。
+8. ✅ **直接复用核心渲染组件,无 Bridge**:UI 系统就地读写核心 `Transform`/`LocalBounds`/`Sprite`/`Text`/`WorldTransform`;
+   删除 `ComputedLayout`/`UiTransform`/`UiToCoreLowering`(§1.3、§7)。
+9. ✅ **一元素→多图元(1:N) 走方案 A**:单 `Sprite` + `SpriteMaterialBinding` 材质参数(SDF),非子实体、非 Bridge（§1.3）。
+
+**补充（2026-06-21）**
+10. ✅ **PNG 分两半落地，且更正上传环前提**：本批只做 **CPU 解码**(`PngDecodeRuntime`，libpng 1.6 简化读 API → RGBA8 写入调用方缓冲，零内部分配、不拖 MemoryCenter)；**GPU 纹理上传延后**。经核实，纹理填充**不经** `UploadCommand`/`VulkanUploadRingRuntime`(那是每帧 sprite 实例上传)，而是核心 `VulkanResourceRuntime` 的 buffer→image 拷贝(需 Vulkan)——§9.1 已更正。libpng 走 `pnglibconf.h.prebuilt`(免 AWK) + `ZLIB::ZLIB`→`zlibstatic` 别名满足其 `find_package(ZLIB)`（§9.1）。
+11. ✅ **PNG GPU 上传半边落地 + UI 接 Vulkan(门控、单向门)**：`Native::UiImageUploadRuntime` 组合核心 `VulkanResourceRuntime`/`Command`/`Sync`/`Submit`,同步一次性把 RGBA8 解码像素上传到采样 `VkImage`,`fillReady` 填 `ImagePng`,精简 `ImageBindSystem`(纯 span POD)把 id+generation 盖到核心 `Sprite`。构建经 `RENDER2D_UI_BUILD_VULKAN_RUNTIME`(默认 ON)`add_subdirectory(../Render2D)` 引入 MemoryCenter+Vulkan(核心 `TESTS/BENCHMARKS/FONT/PRESENT/INSTALL` 全 OFF);精简 `render2d_ui` 与既有 11 个纯 POD 测试**原封不动、无需 Vulkan SDK**,Vulkan 只经内部 target `render2d_ui_vulkan_support` 暴露、**绝不入伞头 `UI.hpp`**(同单 TU libpng 的隔离)。测试 `render2d.ui.image_upload` 在本机真实 GPU 上**回读逐字节验过**(§9.1、§10)。
+12. ✅ **MiniEcs 宿主级整合测试落地**：`render2d.ui.ecs_integration`(42 checks)把流水线核心产出(`Transform`/`LocalBounds`/`Sprite`/`Text`)散射进核心 `tests/support/MiniEcs`、用核心 `gatherRenderInputs` 稀疏→稠密 gather 喂核心 `TransformSystem`/`BoundsSystem`、**按实体句柄回读**,并验**代世生命周期**(销毁→渲染集自动剔除、旧句柄读回 null、空槽 +1 generation 回收)。**复用核心薄 ECS,不在 UI 库另造一套**(§1.2);UI 组件是 `SupportedUiComponent` 而非核心 `SupportedRenderComponent`,故**不入** `MiniEcs`——只有流水线**产出的核心渲染组件**经它往返,这正是宿主 ECS 实际持有的可渲染集。门控同 `image_upload`(经 `render2d_ui_vulkan_support` 链入 `MemoryCenter`;测试本身 CPU-only)。即决策 #11 中"现已可做"的那个后续补充项的兑现(§10、§1.2)。
+
+13. ✅ **后代/子代组合选择器落地**：`StyleResolveSystem` 的 `StyleRule` 增 `combinator`(None/Descendant/Child)+`ancestor_kind`/`ancestor_value`(带默认成员初始化,故旧规则的指派初始化免改、且豁免 `-Werror` 的缺字段告警);新增带 `parent_rows_`(父行索引,`kNoRow` 为根,沿用 `LayoutSystem`/`EventRouteSystem` 约定)的 `resolve` 重载——后代沿祖先链上溯、子代只看直接父。特异性由扁平标量改为 **CSS `(id,class,type)` 位值打包**并按复合**相加**(`.menu .item` > 裸 `.item`);层叠分层为 **`!important` > 内联 > 特异性 > 源序**(内联自成一层,修了旧扁平模型下高特异性复合越过实体内联值的隐患)。无层级时(简单 `resolve` 重载)组合选择器自动失效。测试 `render2d.ui.combinator_selector`(17 checks)验后代达孙、子代仅直接、非后代排除、特异性相加胜裸类、等特异性按源序、无层级失效、错长 `parent_rows_` 拒绝;既有 4 个选择器/整合测试经特异性重排后仍全绿。CSS `transform` skew→`WorldTransform.affine` 见决策 #14。
+
+14. ✅ **CSS `transform`（含 skew）→ 核心 `WorldTransform.affine` 落地**：核心 `Render2D::Transform` 是 TRS（平移/旋转/缩放），**无法表达剪切**,故 CSS `skew()` 没有 TRS 形——必须写全仿射。新增 `Component/Transform2D.hpp`(authored CSS 变换输入:translate/scale/rotate/skew + transform-origin 本地像素 + `flags`;**非** §1.3 删除的 `UiTransform` 桥接型,而是同 `Background`/`Opacity` 的样式输入)与 `System/UiTransformSystem.hpp`(纯 span)。系统按行组本地仿射 `T(O)·T(t)·R·K·S·T(-O)`(固定 translate→rotate→skew→scale 顺序,作者序列的扁平化;skew=CSS `skew(ax,ay)` 剪切矩阵 `[[1,tanax,0],[tanay,1,0],[0,0,1]]`,fast_math 无 helper 故内联),再 **`mat3MultiplyAffine` 后乘进核心 `WorldTransform.affine`**(核心 `TransformSystem` 已由布局产出的那个),`source_id` 保留、仅改 `affine`。**世界摆位留在核心,UI 只贡献本地 CSS 变换**(就地,§2.6、§5)。`kTransform2DActive` 未置位的行(含 zero-init)跳过——避免 `scale=0` 退化成零矩阵。两头文件入伞头 `UI.hpp`(纯 POD,精简构建可见)。测试 `render2d.ui.ui_transform`(35 checks)以手算矩阵验:translate/scale/rotate/skew 各自绕原点正确、剪切经仿射往返(本路径的存在理由)、CSS 变换后乘到布局世界平移上、transform-origin 的不动点不动(绕中心旋转/缩放)、inactive 即 no-op、`source_id` 保留与 read/write 计数、错长 world span 拒绝。全 15 个 ctest 绿(`-Werror`)。
+
+15. ✅ **SDF 材质——更正前提 + CPU/GPU 两半落地**：调查核心后**更正设计前提**:`SpriteMaterialBinding` 只是*绑定*(`material_id`/`pipeline_id`/`sampler_index`),**不携带任何材质参数**;核心**无** SDF/圆角/阴影/渐变着色器(仅测试用 `kGradientFragSpv`),`VulkanSpriteMaterialParams{tint,blend}` 是无着色器消费的 CPU 占位;且 Render2D **只读**。故"塞进 `SpriteMaterialBinding`"不成立——改由 **UI 库自持参数块与门控管线**(同 PNG 的两段式)。**CPU 半 ✅**:`Component/Material.hpp` 新增 `BorderRadius`/`BoxShadow`/`Gradient`(按 §2.5,渐变定长 4 色标)与 `SdfMaterial`——后者是**扁平 std430 参数块**(8×16 字节行、纯标量,1:1 映射着色器存储缓冲结构)。`System/MaterialResolveSystem.hpp`(纯 span)读 `Background`/`Border`/`BorderRadius`/`BoxShadow`/`Gradient`+核心 `LocalBounds`,做几何相关的 CPU 活:**CSS 圆角重叠钳制**(相邻角半径不得超过边长)、`%`解析(min(w,h))、特征旗标、无特征即 inactive(回退 Sprite)。测试 `render2d.ui.sdf_material`(39 checks)。**GPU 半 ✅**:`ui/shaders/sdf.{vert,frag}`(IQ 圆角矩形 SDF + 边框环 + 投影 + 线性/径向渐变,片元单遍合成,std430 存储缓冲结构 1:1 镜像 `SdfMaterial`)经离线 `glslc`(SDK 1.3.296)编译→`Native/UiSdfShaders.hpp` 嵌入 `constexpr U32[]`(无在构着色器编译器,同核心约定);门控 `Native/UiSdfRenderRuntime` 组合核心 `Pipeline`/`Descriptor`/`Resource`/`Command`/`Sync`/`Submit`,全屏 quad 离屏画+回读——**参数走存储缓冲 binding 1**(核心 `VulkanPipelineRuntime` 无 push constant;混合关故片元内合成、清成透明)。测试 `render2d.ui.sdf_render` 在真实 GPU 渲染圆角矩形+渐变,回读验圆角剪掉(透明)、中心填充、渐变红→蓝。两 CPU 头文件入伞头(纯 POD,精简构建可见);着色器/GPU 头文件同 `UiImageUploadRuntime` 隔离在 `render2d_ui_vulkan_support`、绝不入伞头。已知简化(记为后续):边框单宽度(取四边最大)、内阴影/锥形渐变近似、单元素全屏 quad(多元素实例化批处理待做)。
+
+16. ✅ **`Native::TextBuffer` + `AudioClip`/`AudioRuntime` 落地——变长资源的"句柄 + Native 边表"通用范式(§8)兑现,第二批收尾**：两者都是**精简 CPU 边表**——调用方提供 arena + 槽表,运行时**零内部分配**,故同 `PngDecodeRuntime` 只挂 fast_math、不拖 McVector/MemoryCenter,也同所有 Native 运行时**绝不入伞头 `UI.hpp`**(只 `AudioClip` 组件入伞头)。**`Native/TextBuffer.hpp`**:`TextContent` 背后的 UTF-8 变长边表,单一 `buffer_id` 标识连续 arena,`intern` bump 追加发 `(id+generation)` 句柄,`fillContent` 盖 `(buffer_id,offset,size,codepoint_count)` 进 `TextContent`——**1:1 映射核心 `Text` 的 utf8 字段**,`TextSystem` 原样转发字形流水线;`resolve`/`release` 经 generation 守槽位复用(释放-重用后旧句柄 `StaleHandle`)。**`Native/AudioRuntime.hpp`**:`AudioClip` 背后的交错 I16 PCM 边表 + **播放运行时**——`intern`/`resolve`/`fillClip`(填 `duration_s`) 同句柄式边表;`advance` 是纯状态机(推进 playhead、到时 `loop_flag` 循环或停),`mix` 是**确定性软件混音器**(已知 PCM 入、精确样本出:增益/逐样本求和/饱和钳制/playhead 偏移/循环/交错立体声),全程**不碰设备**即可逐样本回验。无第三方音频编解码:宿主喂已解码 PCM(解码/解复用同 MP4 视频延后),恰如 TextBuffer 被喂已合法 UTF-8、唯 PNG 因 libpng 已钉版而真解码。已知简化(记为后续):bump-only arena `release` 不回收字节(`reset` 整体回收)、混音假设各 clip 与输出同采样率/声道数(无重采样/声道转换)。测试 `render2d.ui.text_buffer`(63 checks)、`render2d.ui.audio_runtime`(75 checks),全 `-Werror` 通过;第二批 ⬜ 清零、整批 ✅。
+
+**补充（2026-06-27）**
+17. ✅ **视频流水线——架构定调 + 阶段 1(播放骨架)落地**。按用户定调:**每一段都做成系统**(demux / decode / 调度 / 色彩转换 / GPU 上传 / 纹理渲染),高性能、现代化、ECS,**分阶段**交付。统一范式:**System = ECS 阶段(动词,纯 POD span→span)、Native 运行时 = 它驱动的资源(设备 + 变长态)**——二者组合,正是图像路径已有的 `ImageBindSystem`(纯 POD)+ `UiImageUploadRuntime`(门控 Vulkan)。六阶段映射:`VideoDemuxSystem`→`Mp4Demux`、`VideoDecodeSystem`→`Mp4DecodeRuntime`(门控)、**`VideoClockSystem`→无(纯算术)**、`VideoColorConvertSystem`/`VideoUploadSystem`→`UiVideoUploadRuntime`(门控)、`ImageBindSystem`(**原样复用**)→核心 `Sprite`。**阶段 1**(本次):`VideoMp4` 组件(= `ImagePng` ∪ `AudioClip`) + `VideoClockSystem`——**编解码无关、无设备、确定性**的 A/V 调度(自由运行 `advance` / 锁主时钟 `sync`、`time→frame`、丢帧/重复/循环/停),恰如 `AudioRuntime` 自持播放而延后编解码;已落地的 `AudioRuntime` 正是视频的**主时钟**,投资回报兑现。测试 `render2d.ui.video_clock`(55 checks),全 `-Werror` 通过;全 20 个 ctest 绿。阶段 2(demux + decode 门控接缝、解码帧环)、阶段 3(YUV→RGB 纹理环上传)待做(§10)。
+
+18. ✅ **视频流水线——阶段 2/3 落地,六阶段全通**。承 #17 定调,把余下五段全部做成系统并接通端到端,**自选最优方案**落实"完善、高性能、ECS、分阶段":
+    - **demux**:`Mp4Demux` **手写 ISO-BMFF**(零第三方依赖——容器解析够简单,故同 `TextBuffer`/`AudioRuntime` 一样 CPU-only、调用方输出数组、零内部分配,不拖 McVector/MemoryCenter、不入伞头),`readInfo`+`extractSamples` 两段式扁平化样本表,全程边界校验(越界框→读作缺失→`NotMp4`,表内计数超界→`MalformedBox`)。`VideoDemuxSystem`(纯 POD)经 umbrella 安全的 `VideoSourceInfo` 接缝盖 `VideoMp4` 行(`kVideoLoading`→`Ready`/`Failed`),不碰字节。
+    - **decode**:`Mp4DecodeRuntime` 是**解码帧环**(generation 句柄/环命中去重/最旧逐出/调用方存储),**编解码接缝**单点隔离为 `synthesizeYuv420`——真 H.264/HEVC(Vulkan Video 硬解最优/软解回退)是唯一替换点,上层零改动(`AudioRuntime` 的"自持播放、延后编解码"用到视频)。`VideoDecodeSystem`(纯 POD)产出每帧解码工作单。
+    - **色彩转换**:`VideoColorConvertSystem`(纯 POD,确定性)平面 YUV420→RGBA8(BT.601),手算黑/白/红逐像素验。
+    - **GPU 上传**:**自选最优=最大化复用**。色彩转换落 CPU 后,RGBA8 **原样喂既有 `UiImageUploadRuntime`**(仅加 `fillReadyVideo` 静态盖句柄,无新 Vulkan/SPIR-V),`VideoBindSystem`(结构同 `ImageBindSystem`)盖核心 `Sprite`——`UiVideoUploadRuntime` 与 YUV→RGB 着色器**不再需要**,留作后续 GPU 转换优化。这把"upload/render 做成系统"兑现为复用图像路径的 runtime+bind 对。
+    - 端到端(无设备):`video_clock`→`mp4_demux`→`video_decode`(plan→ring→convert→bind)全确定性可验;门控 `video_upload` 在真实 GPU 上 YUV→RGBA8→`VkImage`→回读逐字节验过。新增测试 `render2d.ui.mp4_demux`/`video_decode`/`video_upload`,全 `-Werror` 通过;**全 23 个 ctest 绿**。`Render2D` 子模块指针未动;精简 `render2d_ui`(只 fast_math)与其纯 POD 测试不受影响(demux/decode/convert/bind 皆不拖 Vulkan/codec)。**已知简化**(记为后续,同 SDF/audio 的首版记法):合成解码器(真 codec 门控引入)、每帧新建 `VkImage`(纹理环复用)、BT.601 限幅/最近邻色度(BT.709/全幅/双线性)。
+
+---
+
+*本文件为设计阶段产物，落地以代码与后续 ADR 为准。*
