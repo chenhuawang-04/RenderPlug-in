@@ -376,6 +376,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_intrinsic_sizing PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.intrinsic_sizing COMMAND render2d_ui_intrinsic_sizing)
 
+    # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
+    # Lean (pure POD spans).
+    add_executable(render2d_ui_sticky tests/sticky_test.cpp)
+    target_link_libraries(render2d_ui_sticky PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_sticky PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_sticky PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.sticky COMMAND render2d_ui_sticky)
+
     # --- end-to-end: the whole pipeline on one real tree ---
     add_executable(render2d_ui_integration tests/integration_test.cpp)
     target_link_libraries(render2d_ui_integration PRIVATE render2d_ui)

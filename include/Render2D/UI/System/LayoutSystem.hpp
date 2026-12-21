@@ -78,7 +78,9 @@
 // positioned-ancestor walk); fixed is the same against the viewport. Out-of-
 // flow auto width shrinks to fit (decision #31), or stretches between
 // left+right when both are set; an edge left unset falls back to the static
-// position. position:sticky stays deferred (needs scroll state).
+// position. position:sticky flows exactly like static here (in-flow, stacks,
+// contributes height); StickySystem (decision #32) applies the scroll-
+// dependent constraint shift after ScrollShiftSystem.
 //
 // Inline display: rows whose LayoutMode.display is kDisplayInline or
 // kDisplayInlineBlock EXIT the block stack exactly like out-of-flow boxes --

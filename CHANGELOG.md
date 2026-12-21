@@ -6,6 +6,28 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — position: sticky (2026-12-21)
+
+- **StickySystem: position:sticky constraint shifts.** LayoutSystem lays
+  sticky rows out as plain in-flow static boxes (no changes there); after
+  ScrollShiftSystem clamps the scroll offsets and shifts the tree, the new
+  StickySystem replays the per-row accumulated scroll shift -- carefully
+  separating the shift applied to a row itself from the one forwarded to
+  its descendants -- converts back to unshifted content coordinates, and
+  applies the CSS Position 3 sticky constraint: top/bottom/left/right
+  insets against the nearest scrollable ancestor's padding-box scrollport
+  (per axis, ScrollShiftSystem::scrollable semantics; a fixed ancestor
+  breaks the chain and falls back to the viewport), clamped so the box can
+  never escape its containing block (it scrolls away with its parent
+  instead). The threshold holds even at zero scroll -- the "smallest
+  satisfying offset" rule, so a root-level `top: 10` sticky rests at
+  y = 10 -- the whole subtree of a stuck row translates with it (nested
+  sticky composes), and sticking never changes the scrollable overflow
+  area (it runs after the union pass). Block-level sticky only;
+  inline/flex/grid sticky stays with their owning systems. Test
+  `render2d.ui.sticky` (22 checks, exercised through the real
+  Layout -> ScrollShift -> Sticky pipeline); design decision #32.
+
 ### Added — intrinsic sizing: min/max-content, shrink-to-fit, aspect-ratio (2026-12-21)
 
 - **`width: min-content / max-content`, shrink-to-fit, and `aspect-ratio`
