@@ -6,6 +6,39 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — flex spec details: box model, freeze-redistribute, align-content, baseline (2026-12-21)
+
+- **FlexLayoutSystem rewrite: the CSS box model, proper flexible-length
+  resolution, multi-line cross distribution, and first-baseline alignment.**
+  The run signature grows from 6 to 12 parameters: per-item `paddings_` and
+  `margins_` (required), optional `borders_` (empty = zero border; style
+  none means used width 0), `layout_modes_` (only `box_sizing` is read,
+  empty = all content-box), host-fed `baselines_` (empty = baseline
+  alignment off; a negative entry = the item has no baseline), and a 5n
+  float scratch (current border-box main size, freeze flag, and
+  per-line-start slots for line end / line cross / line ascent). Base and
+  flexed sizes are clamped in the box-sizing domain -- content-box clamps
+  the content extent and re-adds the extras, border-box clamps the border
+  box and never goes below padding+border -- and margins join the outer
+  size for line breaking and free-space math (margins never collapse in
+  flex). Grow/shrink now run the CSS freeze-and-redistribute loop (frozen
+  items keep their clamped size, the survivors re-split the remainder
+  until stable; a grow pool below 1 distributes only that fraction),
+  replacing the documented single-pass simplification of decisions
+  #20/#21 -- the flex_wrap weighted-shrink expectation is corrected to
+  the CSS value (A ends at 50, not 75). The new appended
+  `FlexContainer.align_content` field (old initializers default to
+  stretch, the CSS initial) distributes the cross free space between
+  wrapped lines: stretch / start / center / end / space-between, with the
+  stretch default correcting flex_wrap's second-line position to the CSS
+  value. First-baseline alignment (`kAlignBaseline`, row direction, with
+  the documented simplification that margins stay out of the baseline
+  math) aligns items against the line's max ascent; column direction or a
+  missing baseline falls back to start. Auto main sizes still resolve to
+  0 (content-based measuring stays host-fed later work). Test
+  `render2d.ui.flex_spec` (33 checks); all existing flex call sites pass
+  the new spans with unchanged results; design decision #33.
+
 ### Added — position: sticky (2026-12-21)
 
 - **StickySystem: position:sticky constraint shifts.** LayoutSystem lays

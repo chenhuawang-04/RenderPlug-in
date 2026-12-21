@@ -7,11 +7,12 @@
 //
 // Scope: multi-line (wrap) main-axis flow for direction row/column,
 // justify-content {start,center,end,space-between}, align-items/-self
-// {start,center,end,stretch}, flex-grow free-space distribution, and
-// flex-shrink overflow reduction (CSS scaled shrink factor). Line breaking is
-// greedy on base sizes; wrapped lines size their cross axis to the largest
-// item (give items explicit cross sizes -- content-based cross sizing and
-// align-content are later work). Reverse directions and order are later work.
+// {start,center,end,stretch,baseline}, align-content
+// {stretch,start,center,end,space-between}, flex-grow free-space
+// distribution, and flex-shrink overflow reduction with the CSS
+// freeze-and-redistribute loop. Line breaking is greedy on outer
+// (border-box + margin) base sizes. Reverse directions and order are later
+// work.
 
 #include "Render2D/UI/Component/UiComponentTraits.hpp"
 
@@ -34,11 +35,20 @@ inline constexpr U32 kJustifyEnd          = 2U;
 inline constexpr U32 kJustifySpaceBetween = 3U;
 
 // align-items / align-self (cross-axis)
-inline constexpr U32 kAlignStretch = 0U;
-inline constexpr U32 kAlignStart   = 1U;
-inline constexpr U32 kAlignCenter  = 2U;
-inline constexpr U32 kAlignEnd     = 3U;
-inline constexpr U32 kAlignAuto    = 4U; // align-self only: defer to container's align_items
+inline constexpr U32 kAlignStretch  = 0U;
+inline constexpr U32 kAlignStart    = 1U;
+inline constexpr U32 kAlignCenter   = 2U;
+inline constexpr U32 kAlignEnd      = 3U;
+inline constexpr U32 kAlignAuto     = 4U; // align-self only: defer to container's align_items
+inline constexpr U32 kAlignBaseline = 5U; // first-baseline (row direction; host-fed baselines)
+
+// FlexContainer.align_content (multi-line cross distribution, wrap only;
+// CSS initial = stretch)
+inline constexpr U32 kAlignContentStretch      = 0U; // lines share the free cross equally
+inline constexpr U32 kAlignContentStart        = 1U;
+inline constexpr U32 kAlignContentCenter       = 2U;
+inline constexpr U32 kAlignContentEnd          = 3U;
+inline constexpr U32 kAlignContentSpaceBetween = 4U;
 
 template<class Provider, class Dim>
 struct FlexContainer {
@@ -48,6 +58,7 @@ struct FlexContainer {
     U32   wrap;         // kFlexNoWrap / kFlexWrap
     float gap_main;     // between items on the main axis
     float gap_cross;    // between lines when wrapping
+    U32   align_content; // kAlignContent* (decision #33; appended -- old inits default to stretch)
 };
 
 template<class Provider, class Dim>

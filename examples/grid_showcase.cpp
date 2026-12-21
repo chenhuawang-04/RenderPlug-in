@@ -182,16 +182,25 @@ int main(int argc, char** argv)
                                     .align_self = UI::kAlignAuto, .order = 0U},
         UI::FlexItem<Provider, Dim>{.grow = 1.F, .shrink = 0.F, .basis = -1.F,
                                     .align_self = UI::kAlignAuto, .order = 0U}};
+    const std::array<UI::Padding<Provider, Dim>, 2> body_pads{kNoPadding, kNoPadding};
+    const std::array<UI::Margin<Provider, Dim>, 2> body_margins{kNoMargin, kNoMargin};
     std::array<CoreTransform, 2> body_xf{};
     std::array<CoreBounds, 2> body_bounds{};
+    std::array<float, 5UZ * 2UZ> body_scratch{};
     const auto flex_result = UI::FlexLayoutSystem<Provider, Dim>::run(
         {.direction = UI::kFlexRow, .justify = UI::kJustifyStart, .align_items = UI::kAlignStretch,
-         .wrap = 0U, .gap_main = 0.F, .gap_cross = 0.F},
+         .wrap = 0U, .gap_main = 0.F, .gap_cross = 0.F, .align_content = UI::kAlignContentStretch},
         {.world_x = page_xf[kRowBody].position_x, .world_y = page_xf[kRowBody].position_y,
          .width = boxW(page_bounds[kRowBody]), .height = boxH(page_bounds[kRowBody])},
         std::span<const UI::BoxSize<Provider, Dim>>(body_boxes),
         std::span<const UI::FlexItem<Provider, Dim>>(body_items),
-        std::span<CoreTransform>(body_xf), std::span<CoreBounds>(body_bounds));
+        std::span<const UI::Padding<Provider, Dim>>(body_pads),
+        std::span<const UI::Margin<Provider, Dim>>(body_margins),
+        std::span<const UI::Border<Provider, Dim>>{},
+        std::span<const UI::LayoutMode<Provider, Dim>>{},
+        std::span<const float>{},
+        std::span<CoreTransform>(body_xf), std::span<CoreBounds>(body_bounds),
+        std::span<float>(body_scratch));
     if (flex_result.code != Render2D::SystemStatusCode::Ok) {
         std::printf("flex layout failed\n");
         return 1;

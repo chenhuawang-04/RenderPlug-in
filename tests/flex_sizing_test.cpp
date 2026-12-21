@@ -53,7 +53,8 @@ int main()
 
     const Render2D::UI::FlexContainer<Provider, Dim> container{
         .direction = Render2D::UI::kFlexRow, .justify = Render2D::UI::kJustifyStart,
-        .align_items = Render2D::UI::kAlignStretch, .wrap = 0U, .gap_main = 0.F, .gap_cross = 0.F};
+        .align_items = Render2D::UI::kAlignStretch, .wrap = 0U, .gap_main = 0.F, .gap_cross = 0.F,
+        .align_content = Render2D::UI::kAlignContentStretch};
     const Flex::ContentRect rect{.world_x = 10.F, .world_y = 20.F, .width = 300.F, .height = 100.F};
 
     std::array<BoxSize<Provider, Dim>, kN> boxes{};
@@ -71,15 +72,25 @@ int main()
     std::array<FlexItem<Provider, Dim>, kN> items{item(0.F), item(1.F), item(0.F), item(0.F)};
     items[3].align_self = Render2D::UI::kAlignStart;
 
+    const std::array<Render2D::UI::Padding<Provider, Dim>, kN> pads{};
+    const std::array<Render2D::UI::Margin<Provider, Dim>, kN> margins{};
+
     std::array<CoreTransform, kN> xf{};
     std::array<CoreBounds, kN> bounds{};
+    std::array<float, 5UZ * kN> scratch{};
 
     const auto r = Flex::run(
         container, rect,
         std::span<const BoxSize<Provider, Dim>>(boxes),
         std::span<const FlexItem<Provider, Dim>>(items),
+        std::span<const Render2D::UI::Padding<Provider, Dim>>(pads),
+        std::span<const Render2D::UI::Margin<Provider, Dim>>(margins),
+        std::span<const Render2D::UI::Border<Provider, Dim>>{},
+        std::span<const Render2D::UI::LayoutMode<Provider, Dim>>{},
+        std::span<const float>{},
         std::span<CoreTransform>(xf),
-        std::span<CoreBounds>(bounds));
+        std::span<CoreBounds>(bounds),
+        std::span<float>(scratch));
 
     R2D_TEST_CHECK_EQ(ctx, r.code, Render2D::SystemStatusCode::Ok);
     R2D_TEST_CHECK_EQ(ctx, r.write_count, kN);
