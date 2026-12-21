@@ -20,6 +20,11 @@
 // the offset to 0. Padding is not subtracted from the container extent
 // (border-box approximation, same as LayoutSystem/ClipRectSystem).
 //
+// position:fixed rows are viewport-anchored (containing block, decision
+// #23): ancestor scroll offsets do NOT move them, and their subtrees do NOT
+// contribute to the scrollable overflow union of ancestors outside the fixed
+// subtree (they are not laid out in the ancestor's coordinate space).
+//
 // The system MUTATES both spans in place: scroll_offsets_ come back clamped,
 // transforms_ come back shifted. Run it after layout, before ClipRectSystem
 // (clips are read from the shifted boxes) and before paint. Wheel/keyboard
@@ -93,7 +98,19 @@ struct ScrollShiftSystem {
                 }
             }
 
+            // Fixed-subtree flags, temporarily stored in shift_x (Pass 1
+            // consumes them, Pass 2 overwrites the array with real shifts).
+            for (U32 row = 0U; row < count; ++row) {
+                const U32 parent = parents[row];
+                const bool fixed_here = mode[row].position == kPositionFixed;
+                const bool fixed_above = parent != kNoRow && shift_x[parent] != 0.F;
+                shift_x[row] = (fixed_here || fixed_above) ? 1.F : 0.F;
+            }
+
             // Pass 1 (bottom-up): subtree union of the unshifted world boxes.
+            // A fixed subtree's boxes propagate within it but not out of it:
+            // viewport-anchored content is not part of an ancestor's
+            // scrollable overflow.
             for (U32 row = 0U; row < count; ++row) {
                 ux0[row] = xf[row].position_x;
                 uy0[row] = xf[row].position_y;
@@ -102,7 +119,7 @@ struct ScrollShiftSystem {
             }
             for (U32 i = count; i-- > 0U;) {
                 const U32 parent = parents[i];
-                if (parent != kNoRow) {
+                if (parent != kNoRow && (shift_x[i] == 0.F || shift_x[parent] != 0.F)) {
                     if (ux0[i] < ux0[parent]) { ux0[parent] = ux0[i]; }
                     if (uy0[i] < uy0[parent]) { uy0[parent] = uy0[i]; }
                     if (ux1[i] > ux1[parent]) { ux1[parent] = ux1[i]; }
@@ -120,6 +137,13 @@ struct ScrollShiftSystem {
                 if (parent != kNoRow) {
                     sx = shift_x[parent];
                     sy = shift_y[parent];
+                }
+                if (mode[row].position == kPositionFixed) {
+                    // Viewport-anchored: ancestor scroll offsets do not move
+                    // this row. Its own scroll offset (below) still applies
+                    // to its descendants via shift_x/shift_y.
+                    sx = 0.F;
+                    sy = 0.F;
                 }
                 shift_x[row] = sx;
                 shift_y[row] = sy;

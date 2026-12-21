@@ -6,6 +6,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — overflow clipping corrections (2026-12-21)
+
+- **Scissor clamping intersects instead of sliding.** The per-quad scissor
+  clamp in `UiBlendRenderRuntime::renderQuadsClipped` now computes the true
+  per-axis intersection of [offset, offset + extent) with the target: a
+  negative offset shrinks the extent (previously the window slid right/down
+  and over-drew by the clamped amount), and a rectangle fully outside the
+  target collapses to zero extent (previously an unsigned underflow produced
+  a huge extent). `render2d.ui.clip_render` gains a real-GPU scene locking
+  both cases.
+- **position:fixed escapes ancestor clipping and scrolling.**
+  `ClipRectSystem` no longer clips fixed rows to ancestor overflow boxes
+  (their containing block is the viewport, decision #23);
+  `ScrollShiftSystem` no longer shifts fixed rows with ancestor scroll
+  offsets, and fixed subtrees no longer contribute to an ancestor's
+  scrollable-overflow union (they are not laid out in its coordinate space).
+  `render2d.ui.clip_rect` gains scenarios for both.
+
 ### Added — overflow clipping + scroll containers (2026-12-21)
 
 - **Per-axis clip resolution + scroll clamping/shifting + per-quad GPU
@@ -35,10 +53,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   batch-splitting at clip boundaries, imgui/Clay style) via a refactored
   private `renderImpl`; the scissor-free `renderQuads` signature is
   unchanged. Recommended order: layout, ScrollShiftSystem, ClipRectSystem,
-  paint. Tests `render2d.ui.clip_rect` (25 checks) and
-  `render2d.ui.clip_render` (real-GPU readback: a half-green quad scissored
-  to half width blends (128,128,0) inside the window and leaves pixels
-  outside untouched; 9 checks); design decision #28.
+  paint. Tests `render2d.ui.clip_rect` (33 checks, incl. fixed-position
+  escape) and `render2d.ui.clip_render` (real-GPU readback: a half-green
+  quad scissored to half width blends (128,128,0) inside the window and
+  leaves pixels outside untouched, plus scissor edge-clamping scenes;
+  13 checks); design decision #28.
 
 ### Added — alpha blending (2026-12-21)
 

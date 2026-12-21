@@ -9,6 +9,9 @@
 //    non-scrollable axes force the offset to 0.
 // S4 nested scroll containers compose (offsets accumulate).
 // S5 guards: size mismatch / short scratch are rejected.
+// S6 position:fixed escapes ancestor clipping (containing block = viewport).
+// S7 position:fixed under a scroll container: not shifted by the ancestor's
+//    offset, and its box does not extend the ancestor's scrollable union.
 
 #include <Render2D/UI/UI.hpp>
 
@@ -165,6 +168,59 @@ int main()
         R2D_TEST_CHECK(ctx, approx(offsets[1].y, 0.F)); // no scrollable excess: clamped to 0
         R2D_TEST_CHECK(ctx, approx(xf[1].position_y, 10.F)); // 20 - outer 10
         R2D_TEST_CHECK(ctx, approx(xf[2].position_y, -10.F)); // 0 - outer 10 - inner 0
+    }
+
+    // --- S6 position:fixed escapes ancestor clipping ----------------------------------
+    {
+        // root(hidden 0,0 100x100) > fixed(200,200 50x50) > child(210,210 10x10)
+        constexpr U32 kN = 3U;
+        const std::array<U32, kN> parents{{ClipRects::kNoRow, 0U, 1U}};
+        std::array<LayoutMode<Provider, Dim>, kN> modes{{
+            mode2(UI::kOverflowHidden, UI::kOverflowHidden),
+            mode2(UI::kOverflowVisible, UI::kOverflowVisible),
+            mode2(UI::kOverflowVisible, UI::kOverflowVisible)}};
+        modes[1].position = UI::kPositionFixed;
+        const std::array<CoreTransform, kN> xf{{xfAt(0U, 0.F, 0.F), xfAt(1U, 200.F, 200.F), xfAt(2U, 210.F, 210.F)}};
+        const std::array<CoreBounds, kN> bounds{{boxOf(0U, 100.F, 100.F), boxOf(1U, 50.F, 50.F), boxOf(2U, 10.F, 10.F)}};
+        std::array<ClipRect, kN> clips{};
+        const auto r = ClipRects::run(std::span<const U32>(parents),
+                                      std::span<const LayoutMode<Provider, Dim>>(modes),
+                                      std::span<const CoreTransform>(xf),
+                                      std::span<const CoreBounds>(bounds),
+                                      viewport, std::span<ClipRect>(clips));
+        R2D_TEST_CHECK_EQ(ctx, r.code, Render2D::SystemStatusCode::Ok);
+        R2D_TEST_CHECK(ctx, approx(clips[1].x0, 0.F));   // fixed: viewport, NOT the root box
+        R2D_TEST_CHECK(ctx, approx(clips[1].x1, 960.F));
+        R2D_TEST_CHECK(ctx, approx(clips[2].x1, 960.F)); // child of the fixed row inherits the escape
+    }
+
+    // --- S7 position:fixed under a scroll container ------------------------------------
+    {
+        // container(scroll-y, 0,0 100x100) > child(0,0 100x300) + fixed(300,300 50x50)
+        constexpr U32 kN = 3U;
+        const std::array<U32, kN> parents{{Scroll::kNoRow, 0U, 0U}};
+        std::array<LayoutMode<Provider, Dim>, kN> modes{{
+            mode2(UI::kOverflowVisible, UI::kOverflowScroll),
+            mode2(UI::kOverflowVisible, UI::kOverflowVisible),
+            mode2(UI::kOverflowVisible, UI::kOverflowVisible)}};
+        modes[2].position = UI::kPositionFixed;
+        std::array<ScrollOffset<Provider, Dim>, kN> offsets{{
+            {.x = 0.F, .y = 1000.F}, {.x = 0.F, .y = 0.F}, {.x = 0.F, .y = 0.F}}};
+        std::array<CoreTransform, kN> xf{{xfAt(0U, 0.F, 0.F), xfAt(1U, 0.F, 0.F), xfAt(2U, 300.F, 300.F)}};
+        const std::array<CoreBounds, kN> bounds{{boxOf(0U, 100.F, 100.F), boxOf(1U, 100.F, 300.F), boxOf(2U, 50.F, 50.F)}};
+        std::array<float, 6UZ * kN> scratch{};
+        const auto r = Scroll::run(std::span<const U32>(parents),
+                                   std::span<const LayoutMode<Provider, Dim>>(modes),
+                                   std::span<ScrollOffset<Provider, Dim>>(offsets),
+                                   std::span<CoreTransform>(xf),
+                                   std::span<const CoreBounds>(bounds),
+                                   std::span<float>(scratch));
+        R2D_TEST_CHECK_EQ(ctx, r.code, Render2D::SystemStatusCode::Ok);
+        // scrollable excess = 300 - 100 = 200; if the fixed box (bottom 350)
+        // polluted the union the clamp would be 250 instead.
+        R2D_TEST_CHECK(ctx, approx(offsets[0].y, 200.F));
+        R2D_TEST_CHECK(ctx, approx(xf[1].position_y, -200.F)); // scrolled content moves
+        R2D_TEST_CHECK(ctx, approx(xf[2].position_y, 300.F));  // fixed: unmoved
     }
 
     // --- S5 guards --------------------------------------------------------------------

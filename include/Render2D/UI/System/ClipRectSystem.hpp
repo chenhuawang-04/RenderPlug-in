@@ -12,7 +12,12 @@
 // overflow:visible adds nothing. Roots start from the viewport rect.
 //
 // Per-axis independence is honored: overflow-x:hidden alone clips only the x
-// range; the y range passes through untouched.
+// range; the y range passes through untouched. position:fixed rows escape
+// ancestor clipping entirely (containing block = the viewport).
+//
+// Boxes are read from the core Transform position + LocalBounds extent, i.e.
+// axis-aligned; rotation/scale and UiTransformSystem's CSS affine are not
+// part of clipping (documented first-cut simplification).
 //
 // The output is meant for SCISSOR consumption: ClipRect is 1:1 with VkRect2D
 // (UiBlendRenderRuntime applies one per quad), so rectangular clipping costs
@@ -74,8 +79,13 @@ struct ClipRectSystem {
                 if (parent != kNoRow && (parent >= count || parent >= row)) {
                     return {.code = SystemStatusCode::InvalidInput, .read_count = row, .write_count = 0U};
                 }
-                ClipRect rect = parent == kNoRow ? viewport_ : clip[parent];
-                if (parent != kNoRow) {
+                // position:fixed escapes ancestor clipping: its containing
+                // block is the viewport (decision #23), not the ancestor's
+                // box, so neither the inherited clip nor the parent's box
+                // applies to it.
+                const bool fixed = mode[row].position == kPositionFixed;
+                ClipRect rect = (parent == kNoRow || fixed) ? viewport_ : clip[parent];
+                if (parent != kNoRow && !fixed) {
                     // The parent's box in world space (its clip already applied
                     // to IT, but descendants clip to the full padding box).
                     const float px0 = xf[parent].position_x;

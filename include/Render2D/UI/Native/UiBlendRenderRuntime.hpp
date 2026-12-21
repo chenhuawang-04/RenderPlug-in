@@ -299,6 +299,22 @@ private:
         return true;
     }
 
+    // Intersect one scissor axis [offset_, offset_ + extent_) with [0, limit_).
+    // A negative offset SHRINKS the extent (the window does not slide), and a
+    // rectangle fully outside collapses to zero extent -- the draw then covers
+    // nothing, which is the correct clipped-away behavior.
+    static void clampScissorAxis(I32 offset_, U32 extent_, U32 limit_,
+                                 I32& out_offset_, U32& out_extent_) noexcept
+    {
+        const I64 lo = offset_ < 0 ? I64{0} : static_cast<I64>(offset_);
+        const I64 hi = static_cast<I64>(offset_) + static_cast<I64>(extent_);
+        const I64 lim = static_cast<I64>(limit_);
+        const I64 c0 = lo > lim ? lim : lo;
+        const I64 c1 = hi < I64{0} ? I64{0} : (hi > lim ? lim : hi);
+        out_offset_ = static_cast<I32>(c0);
+        out_extent_ = c1 > c0 ? static_cast<U32>(c1 - c0) : 0U;
+    }
+
     bool createPipeline() noexcept
     {
         const VkShaderModuleCreateInfo vert_info{
@@ -540,13 +556,13 @@ private:
                 // rectangles clamped to the target.
                 for (U32 i = 0U; i < quad_count_; ++i) {
                     const VkRect2D s = scissors_[i];
-                    const auto sx = s.offset.x < 0 ? 0 : s.offset.x;
-                    const auto sy = s.offset.y < 0 ? 0 : s.offset.y;
-                    const U32 ex = static_cast<U32>(sx) + s.extent.width > width_
-                        ? width_ - static_cast<U32>(sx) : s.extent.width;
-                    const U32 ey = static_cast<U32>(sy) + s.extent.height > height_
-                        ? height_ - static_cast<U32>(sy) : s.extent.height;
-                    const VkRect2D clamped{.offset = {sx, sy}, .extent = {ex, ey}};
+                    I32 cx = 0;
+                    I32 cy = 0;
+                    U32 cw = 0U;
+                    U32 ch = 0U;
+                    clampScissorAxis(s.offset.x, s.extent.width, width_, cx, cw);
+                    clampScissorAxis(s.offset.y, s.extent.height, height_, cy, ch);
+                    const VkRect2D clamped{.offset = {cx, cy}, .extent = {cw, ch}};
                     vkCmdSetScissor(cmd, 0U, 1U, &clamped);
                     vkCmdDraw(cmd, 6U, 1U, i * 6U, 0U);
                 }
