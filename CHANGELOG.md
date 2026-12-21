@@ -6,6 +6,25 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — multi-line text layout (2026-12-21)
+
+- **`TextLayoutSystem` multi-line text layout.** New pure-span system
+  (umbrella-safe) consumes `TextStyle` (`line_height` / `align` /
+  `white_space` / `letter_spacing` -- fields already present, now first
+  consumed) plus a shared `FontMetricsView` POD (host font runtime seam:
+  advance table pointer + fallback advance + ascent/line gap) and an
+  available width, producing a caller-stored line table
+  (`TextLine{byte_offset, byte_count, width, x_offset}`) and summary
+  `TextMetrics`. Greedy line breaking with CSS-style trailing-space
+  overhang (spaces at a break are not counted in line width), per-codepoint
+  CJK breaks (>= U+2E80), `\n` hard breaks, `white-space: normal/nowrap/pre`
+  (pre preserves leading spaces), left/center/right alignment offsets, a
+  line-height resolution chain (style > metrics.line_gap > 1.2x size), a
+  built-in tolerant UTF-8 decoder (bad bytes decode as U+FFFD), and
+  single-codepoint overflow isolation (no infinite loop). Test
+  `render2d.ui.text_layout` (synthetic monospace font, 32 checks); design
+  decision #25.
+
 ### Added — grid minmax + repeat (2026-12-21)
 
 - **Grid `minmax()` and `repeat()`.** `GridTrack` gains `size_min/size_max`

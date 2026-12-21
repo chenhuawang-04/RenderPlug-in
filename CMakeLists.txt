@@ -230,6 +230,12 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_text_system PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.text_system COMMAND render2d_ui_text_system)
 
+    add_executable(render2d_ui_text_layout tests/text_layout_test.cpp)
+    target_link_libraries(render2d_ui_text_layout PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_text_layout PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_text_layout PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.text_layout COMMAND render2d_ui_text_layout)
+
     add_executable(render2d_ui_transition tests/transition_test.cpp)
     target_link_libraries(render2d_ui_transition PRIVATE render2d_ui)
     target_include_directories(render2d_ui_transition PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")

@@ -37,6 +37,7 @@
 #include "Render2D/UI/System/MaterialResolveSystem.hpp"
 #include "Render2D/UI/System/PaintSystem.hpp"
 #include "Render2D/UI/System/StyleResolveSystem.hpp"
+#include "Render2D/UI/System/TextLayoutSystem.hpp"
 #include "Render2D/UI/System/TextSystem.hpp"
 #include "Render2D/UI/System/UiTransformSystem.hpp"
 #include "Render2D/UI/System/VideoBindSystem.hpp"
