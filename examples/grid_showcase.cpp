@@ -156,11 +156,12 @@ int main(int argc, char** argv)
     const std::array<UI::Offset<Provider, Dim>, 3> page_offsets{};
     std::array<CoreTransform, 3> page_xf{};
     std::array<CoreBounds, 3> page_bounds{};
-    std::array<float, 3> page_scratch{};
+    std::array<float, 6UZ * 3UZ> page_scratch{};
     const auto page_result = UI::LayoutSystem<Provider, Dim>::run(
         std::span<const U32>(page_parents), std::span<const UI::BoxSize<Provider, Dim>>(page_boxes),
         std::span<const UI::Padding<Provider, Dim>>(page_pads),
         std::span<const UI::Margin<Provider, Dim>>(page_margins),
+        std::span<const UI::Border<Provider, Dim>>{},
         std::span<const UI::LayoutMode<Provider, Dim>>(page_modes),
         std::span<const UI::Offset<Provider, Dim>>(page_offsets),
         std::span<const float>{},

@@ -66,14 +66,16 @@ void runLayout(const std::array<U32, N>& parents_,
     // Zero-init is exactly what we need: Margin{0,0,0,0}, LayoutMode{block,
     // static, content-box, visible} and Offset{0 edges} are all zero-valued.
     const std::array<Margin<Provider, Dim>, N> margins{};
+    const std::array<Render2D::UI::Border<Provider, Dim>, N> borders{};
     const std::array<LayoutMode<Provider, Dim>, N> modes{};
     const std::array<Render2D::UI::Offset<Provider, Dim>, N> offsets{};
-    std::array<float, N> scratch{};
+    std::array<float, 6UZ * N> scratch{};
     const auto r = Layout::run(
         std::span<const U32>(parents_),
         std::span<const BoxSize<Provider, Dim>>(boxes_),
         std::span<const Padding<Provider, Dim>>(pads_),
         std::span<const Margin<Provider, Dim>>(margins),
+        std::span<const Render2D::UI::Border<Provider, Dim>>(borders),
         std::span<const LayoutMode<Provider, Dim>>(modes),
         std::span<const Render2D::UI::Offset<Provider, Dim>>(offsets),
         std::span<const float>{},
@@ -133,9 +135,9 @@ int main()
         std::array<CoreBounds, kN> bounds{};
         runLayout(parents, boxes, pads, {.world_x = 0.F, .world_y = 0.F, .width = 200.F, .height = 0.F}, xf, bounds);
 
-        R2D_TEST_CHECK(ctx, approx(boxH(bounds[1]), 40.F)); // 50% of content 80
+        R2D_TEST_CHECK(ctx, approx(boxH(bounds[1]), 50.F)); // 50% of content 100 (px height = content, content-box)
         R2D_TEST_CHECK(ctx, approx(boxH(bounds[2]), 30.F)); // clamped to max_h
-        R2D_TEST_CHECK(ctx, approx(xf[2].position_y, 50.F)); // stacked below e: 10 + 40
+        R2D_TEST_CHECK(ctx, approx(xf[2].position_y, 60.F)); // stacked below e: 10 + 50
     }
 
     // --- Scenario 3: percent height against an auto parent -> auto fallback -

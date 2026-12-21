@@ -62,12 +62,13 @@ int main()
     const std::array<Render2D::UI::BoxSize<Provider, Dim>, kN> boxes{autoBox(), fixedHeight(30.F), fixedHeight(40.F)};
     const std::array<Render2D::UI::Padding<Provider, Dim>, kN> pads{pad(10.F), pad(0.F), pad(0.F)};
     const std::array<Render2D::UI::Margin<Provider, Dim>, kN> margins{marTB(0.F), marTB(5.F), marTB(0.F)};
+    const std::array<Render2D::UI::Border<Provider, Dim>, kN> borders{};
     const std::array<Render2D::UI::LayoutMode<Provider, Dim>, kN> modes{block(), block(), block()};
     const std::array<Render2D::UI::Offset<Provider, Dim>, kN> offsets{};
 
     std::array<CoreTransform, kN> xf{};
     std::array<CoreBounds, kN> bounds{};
-    std::array<float, kN> scratch{};
+    std::array<float, 6UZ * kN> scratch{};
 
     const Layout::Viewport viewport{.world_x = 0.F, .world_y = 0.F, .width = 200.F, .height = 0.F};
 
@@ -76,6 +77,7 @@ int main()
         std::span<const Render2D::UI::BoxSize<Provider, Dim>>(boxes),
         std::span<const Render2D::UI::Padding<Provider, Dim>>(pads),
         std::span<const Render2D::UI::Margin<Provider, Dim>>(margins),
+        std::span<const Render2D::UI::Border<Provider, Dim>>(borders),
         std::span<const Render2D::UI::LayoutMode<Provider, Dim>>(modes),
         std::span<const Render2D::UI::Offset<Provider, Dim>>(offsets),
         std::span<const float>{},

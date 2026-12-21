@@ -6,6 +6,34 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — block-flow correctness: borders, box-sizing, margin collapsing (2026-12-21)
+
+- **Border widths are real layout inputs, `box-sizing` is honored, and
+  vertical margins collapse.** `LayoutSystem`'s `LocalBounds` is now the
+  BORDER box; a new `borders_` span (empty = zero borders;
+  `border-style:none` zeroes the used widths per CSS) feeds border widths
+  into every box computation, and the absolute containing block upgrades
+  from the border-box approximation to the true padding box. `box_sizing`
+  is finally consumed: content-box (the CSS default) makes px/percent
+  width/height set the CONTENT extent (border box = content + padding +
+  border), border-box sets the border box directly, fill (auto width)
+  always resolves the border box from the containing block minus horizontal
+  margins, and min/max clamp in the property's domain. NOTE: px/percent
+  sizes previously behaved like border-box (width set the padding box) --
+  `layout_sizing` gains the CSS-correct expectations. Margin collapsing
+  (CSS 2.1 section 8.3.1, first cut): adjacent in-flow block siblings
+  collapse (same sign keeps the larger magnitude, mixed signs add),
+  zero-height collapse-through boxes fold their own top+bottom margins into
+  the chain, a parent's top margin collapses with its first in-flow
+  child's unless separated by top border/padding or a BFC (overflow !=
+  visible), the bottom margin likewise with the last child when height is
+  auto, roots fold with their first/last children, and inline-level rows
+  break the chain. Implementation: pass B threads one pending-chain
+  accumulator per parent and exposes per-row effective margins, pass C
+  stacks with collapsed gaps -- scratch grows 1n -> 6n floats, still zero
+  allocation; all nine call sites updated. Test
+  `render2d.ui.block_flow` (47 checks); design decision #30.
+
 ### Added — clip-aware hit testing (2026-12-21)
 
 - **HitTestSystem consumes clip rectangles.** `hitTest` gains a

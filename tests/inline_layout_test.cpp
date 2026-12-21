@@ -35,6 +35,7 @@ using InlineLayout = Render2D::UI::InlineLayoutSystem<Provider, Dim>;
 using Layout = Render2D::UI::LayoutSystem<Provider, Dim>;
 using CoreTransform = Render2D::Transform<Provider, Dim>;
 using CoreBounds = Render2D::LocalBounds<Provider, Dim>;
+using Render2D::UI::Border;
 using Render2D::UI::BoxSize;
 using Render2D::UI::InlineBox;
 using Render2D::UI::LayoutMode;
@@ -214,14 +215,16 @@ int main()
             mode(Render2D::UI::kDisplayInline), mode(Render2D::UI::kDisplayBlock)}};
         const std::array<Padding<Provider, Dim>, kN> pads{};
         const std::array<Margin<Provider, Dim>, kN> margins{};
+        const std::array<Border<Provider, Dim>, kN> borders{};
         const std::array<Offset<Provider, Dim>, kN> offsets{};
         std::array<CoreTransform, kN> xf{};
         std::array<CoreBounds, kN> bounds{};
-        std::array<float, kN> scratch{};
+        std::array<float, 6UZ * kN> scratch{};
         const auto r = Layout::run(std::span<const U32>(parents),
                                    std::span<const BoxSize<Provider, Dim>>(boxes),
                                    std::span<const Padding<Provider, Dim>>(pads),
                                    std::span<const Margin<Provider, Dim>>(margins),
+                                   std::span<const Border<Provider, Dim>>(borders),
                                    std::span<const LayoutMode<Provider, Dim>>(modes),
                                    std::span<const Offset<Provider, Dim>>(offsets),
                                    std::span<const float>{},
@@ -248,15 +251,17 @@ int main()
             mode(Render2D::UI::kDisplayBlock), mode(Render2D::UI::kDisplayBlock)}};
         const std::array<Padding<Provider, Dim>, kN> pads{};
         const std::array<Margin<Provider, Dim>, kN> margins{};
+        const std::array<Border<Provider, Dim>, kN> borders{};
         const std::array<Offset<Provider, Dim>, kN> offsets{};
         const std::array<float, kN> content_heights{{-1.F, 42.F, -1.F, -1.F}};
         std::array<CoreTransform, kN> xf{};
         std::array<CoreBounds, kN> bounds{};
-        std::array<float, kN> scratch{};
+        std::array<float, 6UZ * kN> scratch{};
         const auto r = Layout::run(std::span<const U32>(parents),
                                    std::span<const BoxSize<Provider, Dim>>(boxes),
                                    std::span<const Padding<Provider, Dim>>(pads),
                                    std::span<const Margin<Provider, Dim>>(margins),
+                                   std::span<const Border<Provider, Dim>>(borders),
                                    std::span<const LayoutMode<Provider, Dim>>(modes),
                                    std::span<const Offset<Provider, Dim>>(offsets),
                                    std::span<const float>(content_heights),
@@ -276,6 +281,7 @@ int main()
                                      std::span<const BoxSize<Provider, Dim>>(boxes),
                                      std::span<const Padding<Provider, Dim>>(pads),
                                      std::span<const Margin<Provider, Dim>>(margins),
+                                     std::span<const Border<Provider, Dim>>(borders),
                                      std::span<const LayoutMode<Provider, Dim>>(modes),
                                      std::span<const Offset<Provider, Dim>>(offsets),
                                      std::span<const float>(short_ch),

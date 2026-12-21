@@ -76,12 +76,14 @@ void runLayout(const std::array<U32, N>& parents_,
 {
     const std::array<Padding<Provider, Dim>, N> pads{};
     const std::array<Margin<Provider, Dim>, N> margins{};
-    std::array<float, N> scratch{};
+    const std::array<Render2D::UI::Border<Provider, Dim>, N> borders{};
+    std::array<float, 6UZ * N> scratch{};
     const auto r = Layout::run(
         std::span<const U32>(parents_),
         std::span<const BoxSize<Provider, Dim>>(boxes_),
         std::span<const Padding<Provider, Dim>>(pads),
         std::span<const Margin<Provider, Dim>>(margins),
+        std::span<const Render2D::UI::Border<Provider, Dim>>(borders),
         std::span<const LayoutMode<Provider, Dim>>(modes_),
         std::span<const Offset<Provider, Dim>>(offsets_),
         std::span<const float>{},

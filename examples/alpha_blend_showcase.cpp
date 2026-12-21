@@ -149,11 +149,12 @@ int main(int argc, char** argv)
     const std::array<UI::Margin<Provider, Dim>, kN> margins{};
     std::array<CoreTransform, kN> xf{};
     std::array<CoreBounds, kN> bounds{};
-    std::array<float, kN> scratch{};
+    std::array<float, 6UZ * kN> scratch{};
     const auto layout = UI::LayoutSystem<Provider, Dim>::run(
         std::span<const U32>(parents), std::span<const UI::BoxSize<Provider, Dim>>(boxes),
         std::span<const UI::Padding<Provider, Dim>>(pads),
         std::span<const UI::Margin<Provider, Dim>>(margins),
+        std::span<const UI::Border<Provider, Dim>>{},
         std::span<const UI::LayoutMode<Provider, Dim>>(modes),
         std::span<const UI::Offset<Provider, Dim>>(offsets),
         std::span<const float>{},

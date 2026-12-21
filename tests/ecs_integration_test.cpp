@@ -197,13 +197,14 @@ int main()
     // 2) LayoutSystem: box model + hierarchy -> core Transform + LocalBounds.
     std::array<CoreTransform, kN> xf{};
     std::array<CoreLocalBounds, kN> local_bounds{};
-    std::array<float, kN> scratch{};
+    std::array<float, 6UZ * kN> scratch{};
     const Layout::Viewport viewport{.world_x = 0.F, .world_y = 0.F, .width = 200.F, .height = 0.F};
     const auto lr = Layout::run(
         std::span<const U32>(parents),
         std::span<const BoxSize>(boxes),
         std::span<const Padding>(pads),
         std::span<const Margin>(margins),
+        std::span<const Render2D::UI::Border<Provider, Dim>>{},
         std::span<const LayoutMode>(modes),
         std::span<const Offset>(offsets),
         std::span<const float>{},
