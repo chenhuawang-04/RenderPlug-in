@@ -6,6 +6,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — clip-aware hit testing (2026-12-21)
+
+- **HitTestSystem consumes clip rectangles.** `hitTest` gains a
+  `clip_rects_` span (ClipRectSystem's per-row output; empty = legacy
+  clip-unaware behavior, a wrong size is rejected): a candidate row must
+  contain the pointer in BOTH its world AABB and its clip rectangle, so
+  pixels an ancestor's overflow clipped away are no longer clickable --
+  exactly matching what the scissor paints (fixed rows inherit their escape
+  naturally, their clip being the viewport; a collapsed zero-extent clip
+  contains nothing). The two existing call sites pass an empty span and
+  behave as before. `render2d.ui.clip_rect` gains scenario S8 (visible part
+  hits, clipped-away part misses, empty-span legacy, wrong-size rejection;
+  33 -> 40 checks); design decision #29.
+
 ### Fixed — overflow clipping corrections (2026-12-21)
 
 - **Scissor clamping intersects instead of sliding.** The per-quad scissor

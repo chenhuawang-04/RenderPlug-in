@@ -13,7 +13,14 @@
 //
 // Batch 1 tests the world AABB (kHitShapeRect); rounded/circle/alpha shapes are
 // accepted but tested as their bounding rect for now.
+//
+// CLIPPING (decision #28 follow-up): pass ClipRectSystem's per-row output as
+// clip_rects_ and a candidate must ALSO contain the pointer in its clip
+// rectangle -- pixels an ancestor's overflow clipped away are not clickable,
+// matching what the scissor paints. An empty span keeps the legacy
+// clip-unaware behavior.
 
+#include "Render2D/UI/Component/Clip.hpp"
 #include "Render2D/UI/Component/Interaction.hpp"
 
 #include <Render2D/Component/Bounds.hpp>
@@ -33,11 +40,14 @@ struct HitTestSystem {
     //   world_bounds_  -> core WorldBounds per row (world-space AABB)
     //   interactables_ -> participation + shape
     //   order_         -> paint order key (higher = in front)
+    //   clip_rects_    -> ClipRectSystem output per row, or EMPTY for
+    //                     clip-unaware legacy behavior
     // Writes the winning row (or kNoRow if none) into out_target_row_.
     static SystemResult hitTest(
         std::span<const Render2D::WorldBounds<Provider, Dim>> world_bounds_,
         std::span<const Interactable<Provider, Dim>> interactables_,
         std::span<const U32> order_,
+        std::span<const ClipRect> clip_rects_,
         float x_,
         float y_,
         U32& out_target_row_) noexcept
@@ -54,10 +64,14 @@ struct HitTestSystem {
             if (world_bounds_.size() != interactables_.size() || world_bounds_.size() != order_.size()) {
                 return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
             }
+            if (!clip_rects_.empty() && clip_rects_.size() != world_bounds_.size()) {
+                return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
+            }
 
             const auto* const bounds = world_bounds_.data();
             const auto* const interactables = interactables_.data();
             const auto* const order = order_.data();
+            const ClipRect* const clips = clip_rects_.empty() ? nullptr : clip_rects_.data();
             const auto node_count = static_cast<U32>(world_bounds_.size());
 
             U32 best_row = kNoRow;
@@ -68,6 +82,9 @@ struct HitTestSystem {
                 }
                 if (!containsPoint(bounds[row].bounds, x_, y_)) {
                     continue;
+                }
+                if (clips != nullptr && !containsClip(clips[row], x_, y_)) {
+                    continue; // painted away by an ancestor's overflow: not clickable
                 }
                 if (best_row == kNoRow || order[row] >= best_order) {
                     best_row = row;
@@ -86,6 +103,13 @@ private:
         const Vec2 lo = Render2D::aabb2Min(bounds_);
         const Vec2 hi = Render2D::aabb2Max(bounds_);
         return x_ >= lo.x && x_ < hi.x && y_ >= lo.y && y_ < hi.y;
+    }
+
+    // ClipRect is half-open [x0, x1) x [y0, y1); a zero-extent rect (an
+    // intersection ClipRectSystem collapsed) contains nothing.
+    static bool containsClip(const ClipRect& clip_, float x_, float y_) noexcept
+    {
+        return x_ >= clip_.x0 && x_ < clip_.x1 && y_ >= clip_.y0 && y_ < clip_.y1;
     }
 };
 

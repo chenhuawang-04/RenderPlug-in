@@ -12,6 +12,8 @@
 // S6 position:fixed escapes ancestor clipping (containing block = viewport).
 // S7 position:fixed under a scroll container: not shifted by the ancestor's
 //    offset, and its box does not extend the ancestor's scrollable union.
+// S8 HitTestSystem consumes clip rects: a point inside a node's world box but
+//    clipped away by an ancestor's overflow does NOT hit it.
 
 #include <Render2D/UI/UI.hpp>
 
@@ -53,6 +55,14 @@ LayoutMode<Provider, Dim> mode2(U32 ox_, U32 oy_) noexcept
 {
     return {.display = UI::kDisplayBlock, .position = UI::kPositionStatic,
             .box_sizing = UI::kBoxSizingContentBox, .overflow_x = ox_, .overflow_y = oy_};
+}
+Render2D::WorldBounds<Provider, Dim> worldRect(U32 id_, float x_, float y_, float w_, float h_) noexcept
+{
+    return {.source_id = id_, .bounds = Render2D::makeAabb2(x_, y_, x_ + w_, y_ + h_)};
+}
+UI::Interactable<Provider, Dim> hittable() noexcept
+{
+    return {.pointer_events = UI::kPointerEventsAuto, .hit_shape = UI::kHitShapeRect, .flags = 0U};
 }
 } // namespace
 
@@ -221,6 +231,60 @@ int main()
         R2D_TEST_CHECK(ctx, approx(offsets[0].y, 200.F));
         R2D_TEST_CHECK(ctx, approx(xf[1].position_y, -200.F)); // scrolled content moves
         R2D_TEST_CHECK(ctx, approx(xf[2].position_y, 300.F));  // fixed: unmoved
+    }
+
+    // --- S8 hit testing consumes clip rects -------------------------------------------
+    {
+        // panel(10,10 100x100) > button(50,50 100x100): the button's world box
+        // extends past the panel; its clip rect is the panel box, so the part
+        // an ancestor's overflow painted away must not be clickable.
+        using HitTest = UI::HitTestSystem<Provider, Dim>;
+        constexpr U32 kN = 2U;
+        const std::array<Render2D::WorldBounds<Provider, Dim>, kN> world{{
+            worldRect(0U, 10.F, 10.F, 100.F, 100.F),
+            worldRect(1U, 50.F, 50.F, 100.F, 100.F)}};
+        const std::array<UI::Interactable<Provider, Dim>, kN> interactables{{hittable(), hittable()}};
+        const std::array<U32, kN> order{{0U, 1U}};
+        const std::array<ClipRect, kN> clips{{
+            {.x0 = 0.F, .y0 = 0.F, .x1 = 960.F, .y1 = 640.F},      // panel: viewport
+            {.x0 = 10.F, .y0 = 10.F, .x1 = 110.F, .y1 = 110.F}}};  // button: panel box
+        U32 target = HitTest::kNoRow;
+        const auto inside = HitTest::hitTest(
+            std::span<const Render2D::WorldBounds<Provider, Dim>>(world),
+            std::span<const UI::Interactable<Provider, Dim>>(interactables),
+            std::span<const U32>(order),
+            std::span<const ClipRect>(clips),
+            60.F, 60.F, target);
+        R2D_TEST_CHECK_EQ(ctx, inside.code, Render2D::SystemStatusCode::Ok);
+        R2D_TEST_CHECK_EQ(ctx, target, 1U); // visible part of the button: hit
+
+        const auto clipped_away = HitTest::hitTest(
+            std::span<const Render2D::WorldBounds<Provider, Dim>>(world),
+            std::span<const UI::Interactable<Provider, Dim>>(interactables),
+            std::span<const U32>(order),
+            std::span<const ClipRect>(clips),
+            120.F, 60.F, target);
+        R2D_TEST_CHECK_EQ(ctx, clipped_away.code, Render2D::SystemStatusCode::Ok);
+        R2D_TEST_CHECK_EQ(ctx, target, HitTest::kNoRow); // inside the box but clipped away
+
+        const auto legacy = HitTest::hitTest(
+            std::span<const Render2D::WorldBounds<Provider, Dim>>(world),
+            std::span<const UI::Interactable<Provider, Dim>>(interactables),
+            std::span<const U32>(order),
+            std::span<const ClipRect>{},
+            120.F, 60.F, target);
+        R2D_TEST_CHECK_EQ(ctx, legacy.code, Render2D::SystemStatusCode::Ok);
+        R2D_TEST_CHECK_EQ(ctx, target, 1U); // empty clip span: legacy clip-unaware behavior
+
+        const std::array<ClipRect, 1U> short_clips{{
+            {.x0 = 0.F, .y0 = 0.F, .x1 = 1.F, .y1 = 1.F}}};
+        const auto bad = HitTest::hitTest(
+            std::span<const Render2D::WorldBounds<Provider, Dim>>(world),
+            std::span<const UI::Interactable<Provider, Dim>>(interactables),
+            std::span<const U32>(order),
+            std::span<const ClipRect>(short_clips),
+            60.F, 60.F, target);
+        R2D_TEST_CHECK_EQ(ctx, bad.code, Render2D::SystemStatusCode::InvalidInput);
     }
 
     // --- S5 guards --------------------------------------------------------------------

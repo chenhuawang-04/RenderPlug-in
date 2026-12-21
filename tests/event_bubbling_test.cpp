@@ -95,6 +95,7 @@ int main()
         std::span<const CoreWorldBounds>(world_bounds),
         std::span<const Render2D::UI::Interactable<Provider, Dim>>(interactables),
         std::span<const U32>(order),
+        std::span<const Render2D::UI::ClipRect>{}, // no clipping in this tree
         30.F, 30.F, target);
     R2D_TEST_CHECK_EQ(ctx, hit.code, Render2D::SystemStatusCode::Ok);
     R2D_TEST_CHECK_EQ(ctx, target, static_cast<U32>(kLabel)); // innermost wins, not an ancestor
