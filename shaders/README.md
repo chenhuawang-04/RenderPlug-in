@@ -24,3 +24,11 @@ Then re-wrap the two `.inl` initializer lists into `UiSdfShaders.hpp` as
 
 Coordinate convention: the fragment works in element-centered pixels, +x right,
 +y down (top edge is y<0). Distances come from the IQ rounded-box SDF.
+
+# Alpha blend shaders
+
+`blend.vert` + `blend.frag` are the premultiplied-alpha proof pipeline for
+decision #27: per-vertex straight RGBA in, fragment emits `rgb * a`, and the
+(UI-owned) pipeline state is srcColor ONE / dstColor ONE_MINUS_SRC_ALPHA.
+Their SPIR-V is embedded in `include/Render2D/UI/Native/UiBlendShaders.hpp`
+(same glslc regeneration flow as above).

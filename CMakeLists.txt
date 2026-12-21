@@ -492,4 +492,14 @@ if(RENDER2D_UI_BUILD_EXAMPLES AND RENDER2D_UI_BUILD_PNG_RUNTIME)
         add_test(NAME render2d.ui.example_grid_showcase
                  COMMAND render2d_ui_grid_showcase "${CMAKE_CURRENT_BINARY_DIR}/grid_showcase.png")
     endif()
+
+    # Alpha-blend showcase (decision #27): paint order + multiply-down opacity
+    # + premultiplied sprites, composited CPU-side with the GPU's blend math.
+    add_executable(render2d_ui_alpha_blend_showcase examples/alpha_blend_showcase.cpp)
+    target_link_libraries(render2d_ui_alpha_blend_showcase PRIVATE render2d_ui png_static)
+    target_compile_options(render2d_ui_alpha_blend_showcase PRIVATE ${_r2d_ui_warn})
+    if(RENDER2D_UI_BUILD_TESTS)
+        add_test(NAME render2d.ui.example_alpha_blend_showcase
+                 COMMAND render2d_ui_alpha_blend_showcase "${CMAKE_CURRENT_BINARY_DIR}/alpha_blend_showcase.png")
+    endif()
 endif()
