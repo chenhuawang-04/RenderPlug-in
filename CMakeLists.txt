@@ -151,16 +151,17 @@ if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
     target_link_libraries(render2d_ui_vulkan_support INTERFACE Render2D::Render2D)
 endif()
 
+# Shared project warning level for all UI-owned C++ targets (tests + examples).
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    set(_r2d_ui_warn -Wall -Wextra -Wpedantic -Werror)
+elseif(MSVC)
+    set(_r2d_ui_warn /W4 /WX)
+endif()
+
 # --- tests ------------------------------------------------------------------
 option(RENDER2D_UI_BUILD_TESTS "Build Render2D::UI tests" ON)
 if(RENDER2D_UI_BUILD_TESTS)
     enable_testing()
-
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-        set(_r2d_ui_warn -Wall -Wextra -Wpedantic -Werror)
-    elseif(MSVC)
-        set(_r2d_ui_warn /W4 /WX)
-    endif()
 
     # CTest names follow the core convention: render2d.ui.<feature>
     add_executable(render2d_ui_compile_smoke tests/compile_smoke.cpp)
@@ -413,5 +414,22 @@ if(RENDER2D_UI_BUILD_TESTS)
         target_include_directories(render2d_ui_ecs_integration PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
         target_compile_options(render2d_ui_ecs_integration PRIVATE ${_r2d_ui_warn})
         add_test(NAME render2d.ui.ecs_integration COMMAND render2d_ui_ecs_integration)
+    endif()
+endif()
+
+# --- examples ---------------------------------------------------------------
+# The grid showcase paints its computed layout to a PNG via libpng's simplified
+# write API, so it needs the PNG runtime's vendored libpng. It is an EXAMPLE --
+# it demonstrates the layout systems' output, not the GPU render path (that is
+# what the render2d.ui.*_render / *_upload tests prove). Registered as a CTest
+# case so bit-rot in the example fails the suite.
+option(RENDER2D_UI_BUILD_EXAMPLES "Build Render2D::UI examples" ON)
+if(RENDER2D_UI_BUILD_EXAMPLES AND RENDER2D_UI_BUILD_PNG_RUNTIME)
+    add_executable(render2d_ui_grid_showcase examples/grid_showcase.cpp)
+    target_link_libraries(render2d_ui_grid_showcase PRIVATE render2d_ui png_static)
+    target_compile_options(render2d_ui_grid_showcase PRIVATE ${_r2d_ui_warn})
+    if(RENDER2D_UI_BUILD_TESTS)
+        add_test(NAME render2d.ui.example_grid_showcase
+                 COMMAND render2d_ui_grid_showcase "${CMAKE_CURRENT_BINARY_DIR}/grid_showcase.png")
     endif()
 endif()

@@ -27,7 +27,7 @@ cd "${repo_root}" || exit 2
 
 # Only UI-owned source roots that exist. third_party/ stays excluded.
 roots=()
-for candidate_root in include src tests; do
+for candidate_root in include src tests examples; do
     [ -d "${candidate_root}" ] && roots+=("${candidate_root}")
 done
 if [ "${#roots[@]}" -eq 0 ]; then
