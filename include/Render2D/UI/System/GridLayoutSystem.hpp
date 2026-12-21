@@ -10,9 +10,13 @@
 // FlexLayoutSystem -- a container is sized by block flow, then its children are
 // placed by grid.
 //
-// First-cut scope (Component/Grid.hpp carries the same note):
+// Scope (Component/Grid.hpp carries the same note):
 //   * tracks Px / Fr / Auto; Auto = max content of its single-span items
 //     (content = the item's explicit px BoxSize, else 0);
+//   * minmax() via GridTrack.size_min/size_max, clamped AFTER Fr distribution
+//     (no redistribute-the-excess pass);
+//   * repeat(N, pattern) is expanded by Native/GridTemplateStore at intern
+//     time -- this system only ever sees plain tracks;
 //   * placement by 0-based track index + span, or kGridAuto on BOTH axes =
 //     row-major auto-flow (no dense back-packing; partially-explicit items are
 //     treated as fully automatic);
@@ -196,6 +200,17 @@ struct GridLayoutSystem {
             // Fr tracks split the leftover after fixed + gaps (no shrink).
             distributeFr(template_.columns, column_count, column_sizes, template_.gap_column, rect_.width);
             distributeFrRows(template_, row_sizes, used_rows, rect_.height);
+
+            // minmax(): clamp every resolved explicit track to [size_min,
+            // size_max] (0 = unset). Applied AFTER Fr distribution, without the
+            // spec's redistribute-the-excess pass (first cut, documented).
+            // Implicit rows have no track and are never clamped.
+            for (U32 c = 0U; c < column_count; ++c) {
+                column_sizes[c] = clampBoxExtent(column_sizes[c], template_.columns[c].size_min, template_.columns[c].size_max);
+            }
+            for (U32 r = 0U; r < template_.row_count; ++r) {
+                row_sizes[r] = clampBoxExtent(row_sizes[r], template_.rows[r].size_min, template_.rows[r].size_max);
+            }
 
             // Pass 4: place each child in its cell, align, write core components.
             for (U32 i = 0U; i < count; ++i) {

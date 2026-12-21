@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — grid minmax + repeat (2026-12-21)
+
+- **Grid `minmax()` and `repeat()`.** `GridTrack` gains `size_min/size_max`
+  (0 = unset), clamped uniformly after Px/Auto/Fr track resolution (Fr is
+  distributed against unclamped sizes first and the shortfall is not
+  redistributed -- documented first-cut semantics, matching the flex shrink
+  note). `GridTemplateStore::internRepeat(N, pattern, ...)` expands CSS
+  `repeat(N, pattern)` into plain column tracks at intern time (still zero
+  internal allocation), so the layout system needs no repeat awareness.
+  Named lines/areas remain upstream-compiler work (decision #7). Tests:
+  `render2d.ui.grid_template_store` repeat expansion/guards and
+  `render2d.ui.grid_layout` minmax clamps; design decision #24.
+
 ### Added — positioned layout (2026-12-21)
 
 - **`position: relative / absolute / fixed`.** New `Offset` component

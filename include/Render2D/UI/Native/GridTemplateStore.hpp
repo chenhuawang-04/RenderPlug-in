@@ -130,6 +130,65 @@ public:
         return GridTemplateStatus::Ok;
     }
 
+    // CSS repeat(N, pattern) on the COLUMN axis: interns column_pattern_
+    // repeated column_repeat_count_ times (N x pattern.size() column tracks)
+    // plus the explicit row tracks. The expansion happens here, at authoring
+    // time, so GridLayoutSystem sees only plain tracks. Named lines/areas stay
+    // upstream (decision #7).
+    GridTemplateStatus internRepeat(U32 column_repeat_count_,
+                                    std::span<const GridTrack> column_pattern_,
+                                    std::span<const GridTrack> rows_,
+                                    float gap_column_, float gap_row_, GridTemplateHandle& out_handle_) noexcept
+    {
+        out_handle_ = {.id = 0U, .generation = 0U};
+        if (!initialized) {
+            return GridTemplateStatus::InvalidInput;
+        }
+        if (column_repeat_count_ == 0U ||
+            (column_pattern_.data() == nullptr && !column_pattern_.empty()) ||
+            (rows_.data() == nullptr && !rows_.empty())) {
+            return GridTemplateStatus::InvalidInput;
+        }
+        if (column_pattern_.size() > kMaxTrackCount / column_repeat_count_ ||
+            rows_.size() > kMaxTrackCount) {
+            return GridTemplateStatus::InvalidInput;
+        }
+        const Usize total_columns = column_pattern_.size() * column_repeat_count_;
+        if (total_columns > kMaxTrackCount) {
+            return GridTemplateStatus::InvalidInput;
+        }
+        const U32 column_count = static_cast<U32>(total_columns);
+        const U32 row_count = static_cast<U32>(rows_.size());
+        if (column_count + row_count > arena.size() - used_tracks) {
+            return GridTemplateStatus::OutOfArena;
+        }
+        U32 slot_index = 0U;
+        if (!allocateSlot(slot_index)) {
+            return GridTemplateStatus::OutOfSlots;
+        }
+
+        Slot& slot = slots[slot_index];
+        slot.column_first = used_tracks;
+        slot.column_count = column_count;
+        slot.row_first = used_tracks + column_count;
+        slot.row_count = row_count;
+        slot.gap_column = gap_column_;
+        slot.gap_row = gap_row_;
+        const Usize pattern_size = column_pattern_.size();
+        for (U32 i = 0U; i < column_count; ++i) {
+            arena[slot.column_first + i] = column_pattern_[i % pattern_size];
+        }
+        for (U32 i = 0U; i < row_count; ++i) {
+            arena[slot.row_first + i] = rows_[i];
+        }
+        used_tracks += column_count + row_count;
+        slot.in_use = 1U;
+        ++live_count;
+
+        out_handle_ = {.id = slot_index + 1U, .generation = slot.generation};
+        return GridTemplateStatus::Ok;
+    }
+
     // Resolve a handle to the template view consumed by GridLayoutSystem. The view
     // points into the caller's arena; it stays valid until reset().
     GridTemplateStatus resolve(GridTemplateHandle handle_, GridTemplateView& out_view_) const noexcept

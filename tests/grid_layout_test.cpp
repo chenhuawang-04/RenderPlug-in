@@ -100,12 +100,12 @@ int main()
     // --- Scenario A: explicit placement, px + fr tracks, gaps ---------------
     {
         const std::array<GridTrack, 3> columns{
-            GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 100.F},
-            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F},
-            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 2.F}};
+            GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 100.F, .size_min = 0.F, .size_max = 0.F},
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F},
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 2.F, .size_min = 0.F, .size_max = 0.F}};
         const std::array<GridTrack, 2> rows{
-            GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 50.F},
-            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F}};
+            GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 50.F, .size_min = 0.F, .size_max = 0.F},
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F}};
         const GridTemplateView view{.columns = columns.data(), .column_count = 3U,
                                     .rows = rows.data(), .row_count = 2U,
                                     .gap_column = 10.F, .gap_row = 10.F};
@@ -135,9 +135,9 @@ int main()
     // --- Scenario B: row-major auto-flow + implicit row ---------------------
     {
         const std::array<GridTrack, 2> columns{
-            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F},
-            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F}};
-        const std::array<GridTrack, 1> rows{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 50.F}};
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F},
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F}};
+        const std::array<GridTrack, 1> rows{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 50.F, .size_min = 0.F, .size_max = 0.F}};
         const GridTemplateView view{.columns = columns.data(), .column_count = 2U,
                                     .rows = rows.data(), .row_count = 1U,
                                     .gap_column = 0.F, .gap_row = 0.F};
@@ -166,10 +166,10 @@ int main()
     // --- Scenario C: auto column content sizing + span + alignment ----------
     {
         const std::array<GridTrack, 3> columns{
-            GridTrack{.mode = Render2D::UI::kGridTrackAuto, .size = 0.F},
-            GridTrack{.mode = Render2D::UI::kGridTrackAuto, .size = 0.F},
-            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F}};
-        const std::array<GridTrack, 1> rows{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 40.F}};
+            GridTrack{.mode = Render2D::UI::kGridTrackAuto, .size = 0.F, .size_min = 0.F, .size_max = 0.F},
+            GridTrack{.mode = Render2D::UI::kGridTrackAuto, .size = 0.F, .size_min = 0.F, .size_max = 0.F},
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F}};
+        const std::array<GridTrack, 1> rows{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 40.F, .size_min = 0.F, .size_max = 0.F}};
         const GridTemplateView view{.columns = columns.data(), .column_count = 3U,
                                     .rows = rows.data(), .row_count = 1U,
                                     .gap_column = 10.F, .gap_row = 0.F};
@@ -202,10 +202,42 @@ int main()
         R2D_TEST_CHECK(ctx, approx(boxH(ws.bounds[2]), 20.F));
     }
 
+    // --- Scenario D: minmax() clamps on px / fr / auto tracks ----------------
+    {
+        const std::array<GridTrack, 3> columns{
+            GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 100.F, .size_min = 150.F, .size_max = 0.F}, // 100 -> 150
+            GridTrack{.mode = Render2D::UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 60.F},   // fr -> clamp 60
+            GridTrack{.mode = Render2D::UI::kGridTrackAuto, .size = 0.F, .size_min = 0.F, .size_max = 50.F}}; // content 80 -> 50
+        const std::array<GridTrack, 1> rows{
+            GridTrack{.mode = Render2D::UI::kGridTrackAuto, .size = 0.F, .size_min = 40.F, .size_max = 0.F}}; // content 20 -> 40
+        const GridTemplateView view{.columns = columns.data(), .column_count = 3U,
+                                    .rows = rows.data(), .row_count = 1U,
+                                    .gap_column = 0.F, .gap_row = 0.F};
+        const std::array<BoxSize<Provider, Dim>, 3> boxes{px(0.F, 20.F), px(0.F, 20.F), px(80.F, 20.F)};
+        const std::array<GridItem<Provider, Dim>, 3> items{at(0U, 0U), at(1U, 0U), at(2U, 0U)};
+
+        Workspace ws;
+        const auto r = ws.run(container(), {.world_x = 0.F, .world_y = 0.F, .width = 400.F, .height = 100.F},
+                              view, std::span<const BoxSize<Provider, Dim>>(boxes),
+                              std::span<const GridItem<Provider, Dim>>(items));
+        R2D_TEST_CHECK_EQ(ctx, r.code, Render2D::SystemStatusCode::Ok);
+
+        // fr resolved against the UNCLAMPED fixed sum (100), then clamped:
+        // leftover = 400 - 100 - 80(auto, unclamped) = 220 -> clamp 60. The
+        // shortfall is NOT redistributed (documented first cut).
+        R2D_TEST_CHECK(ctx, approx(boxW(ws.bounds[0]), 150.F)); // px raised to min
+        R2D_TEST_CHECK(ctx, approx(boxW(ws.bounds[1]), 60.F));  // fr capped by max
+        R2D_TEST_CHECK(ctx, approx(boxW(ws.bounds[2]), 50.F));  // auto 80 capped by max
+        R2D_TEST_CHECK(ctx, approx(ws.transforms[1].position_x, 150.F));
+        R2D_TEST_CHECK(ctx, approx(ws.transforms[2].position_x, 210.F));
+        // auto row content 20 raised to min 40 (stretch fills the row).
+        R2D_TEST_CHECK(ctx, approx(boxH(ws.bounds[0]), 40.F));
+    }
+
     // --- error paths ---------------------------------------------------------
     {
-        const std::array<GridTrack, 1> columns{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 10.F}};
-        const std::array<GridTrack, 1> rows{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 10.F}};
+        const std::array<GridTrack, 1> columns{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 10.F, .size_min = 0.F, .size_max = 0.F}};
+        const std::array<GridTrack, 1> rows{GridTrack{.mode = Render2D::UI::kGridTrackPx, .size = 10.F, .size_min = 0.F, .size_max = 0.F}};
         const GridTemplateView view{.columns = columns.data(), .column_count = 1U,
                                     .rows = rows.data(), .row_count = 1U,
                                     .gap_column = 0.F, .gap_row = 0.F};

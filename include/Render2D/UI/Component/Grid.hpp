@@ -9,9 +9,12 @@
 // discipline as TextContent/TextBuffer. GridLayoutSystem reads these inputs and
 // writes the children's core Transform + LocalBounds (§1.3, no bridge).
 //
-// First-cut scope (documented like FlexLayoutSystem's batch-2 scope):
-//   * explicit tracks, each Px / Fr / Auto (no minmax(), no repeat(), no
-//     named lines/areas);
+// Scope (documented like FlexLayoutSystem's batch notes):
+//   * explicit tracks, each Px / Fr / Auto with an optional minmax() clamp
+//     (size_min/size_max; applied AFTER Fr distribution, without the spec's
+//     redistribute-the-excess pass);
+//   * repeat(N, pattern) expanded at intern time by Native/GridTemplateStore
+//     (named lines/areas stay upstream -- decision #7);
 //   * item placement by 0-based track index + span, or fully automatic
 //     (row-major auto-flow, no dense back-packing);
 //   * Auto track = max content size of its single-span items (content = the
@@ -42,8 +45,10 @@ inline constexpr U32 kGridAutoFlowColumn = 1U; // reserved (first cut: treated a
 // with the Native store AND the layout system without pulling Native into the
 // umbrella.
 struct GridTrack {
-    U32   mode; // kGridTrack*
-    float size; // px for kGridTrackPx, fr weight for kGridTrackFr, unused for Auto
+    U32   mode;     // kGridTrack*
+    float size;     // px for kGridTrackPx, fr weight for kGridTrackFr, unused for Auto
+    float size_min; // minmax() lower bound (px); 0 = unset
+    float size_max; // minmax() upper bound (px); 0 = unset
 };
 
 // Resolved view of one template, handed to GridLayoutSystem by the caller (who

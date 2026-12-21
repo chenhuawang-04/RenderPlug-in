@@ -202,12 +202,12 @@ int main(int argc, char** argv)
     store.initialize(std::span<UI::GridTrack>(track_arena), std::span<UI::GridTemplateStore::Slot>(template_slots));
 
     const std::array<UI::GridTrack, 3> columns{
-        UI::GridTrack{.mode = UI::kGridTrackFr, .size = 1.F},
-        UI::GridTrack{.mode = UI::kGridTrackFr, .size = 1.5F},
-        UI::GridTrack{.mode = UI::kGridTrackFr, .size = 1.F}};
+        UI::GridTrack{.mode = UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F},
+        UI::GridTrack{.mode = UI::kGridTrackFr, .size = 1.5F, .size_min = 0.F, .size_max = 0.F},
+        UI::GridTrack{.mode = UI::kGridTrackFr, .size = 1.F, .size_min = 0.F, .size_max = 0.F}};
     const std::array<UI::GridTrack, 2> rows{
-        UI::GridTrack{.mode = UI::kGridTrackPx, .size = 150.F},
-        UI::GridTrack{.mode = UI::kGridTrackPx, .size = 150.F}};
+        UI::GridTrack{.mode = UI::kGridTrackPx, .size = 150.F, .size_min = 0.F, .size_max = 0.F},
+        UI::GridTrack{.mode = UI::kGridTrackPx, .size = 150.F, .size_min = 0.F, .size_max = 0.F}};
     UI::GridTemplateHandle template_handle{};
     if (store.intern(std::span<const UI::GridTrack>(columns), std::span<const UI::GridTrack>(rows),
                      16.F, 16.F, template_handle) != UI::GridTemplateStatus::Ok) {
