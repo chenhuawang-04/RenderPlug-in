@@ -58,6 +58,20 @@ int main()
         R2D_TEST_CHECK_EQ(ctx, pixels[i], expected[i]);
     }
 
+    // --- premultiplied decode: RGB scaled by A (decision #27) --------------
+    std::array<U8, 16> premul{};
+    PngImageInfo pinfo{};
+    R2D_TEST_CHECK_EQ(ctx, PngDecodeRuntime::decodeRgba8(pngBytes(), std::span<U8>(premul), pinfo, true),
+                      PngStatus::Ok);
+    const std::array<U8, 16> expected_premul{
+        0xFFU, 0x00U, 0x00U, 0xFFU,  // opaque pixels unchanged
+        0x00U, 0xFFU, 0x00U, 0xFFU,
+        0x00U, 0x00U, 0xFFU, 0xFFU,
+        0x80U, 0x80U, 0x80U, 0x80U}; // white @ a128 -> 255*128/255 = 128 per channel
+    for (U32 i = 0U; i < 16U; ++i) {
+        R2D_TEST_CHECK_EQ(ctx, premul[i], expected_premul[i]);
+    }
+
     // --- too-small buffer: rejected, but dimensions are still reported -----
     std::array<U8, 4> tiny{};
     PngImageInfo tinfo{};

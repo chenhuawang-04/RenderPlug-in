@@ -344,6 +344,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_inline_layout PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.inline_layout COMMAND render2d_ui_inline_layout)
 
+    # Paint order: stacking-aware painter's order + multiply-down opacity +
+    # ordered sprite emission. Lean (pure POD spans).
+    add_executable(render2d_ui_paint_order tests/paint_order_test.cpp)
+    target_link_libraries(render2d_ui_paint_order PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_paint_order PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_paint_order PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.paint_order COMMAND render2d_ui_paint_order)
+
     # --- end-to-end: the whole pipeline on one real tree ---
     add_executable(render2d_ui_integration tests/integration_test.cpp)
     target_link_libraries(render2d_ui_integration PRIVATE render2d_ui)
@@ -439,6 +447,20 @@ if(RENDER2D_UI_BUILD_TESTS)
         target_include_directories(render2d_ui_sdf_render PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
         target_compile_options(render2d_ui_sdf_render PRIVATE ${_r2d_ui_warn})
         add_test(NAME render2d.ui.sdf_render COMMAND render2d_ui_sdf_render)
+    endif()
+
+    # --- alpha blend render (Vulkan): painter's-order quads through the UI-owned
+    # premultiplied-alpha pipeline (decision #27). The core pipeline runtime
+    # hardcodes blendEnable=VK_FALSE and is read-only, so UiBlendRenderRuntime
+    # creates its own VkGraphicsPipeline with raw Vulkan calls. CPU guards
+    # always run; the GPU render runs with a device + dynamic rendering, else
+    # skips -- the same pass-without-a-GPU contract.
+    if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
+        add_executable(render2d_ui_alpha_blend tests/alpha_blend_test.cpp)
+        target_link_libraries(render2d_ui_alpha_blend PRIVATE render2d_ui_vulkan_support)
+        target_include_directories(render2d_ui_alpha_blend PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+        target_compile_options(render2d_ui_alpha_blend PRIVATE ${_r2d_ui_warn})
+        add_test(NAME render2d.ui.alpha_blend COMMAND render2d_ui_alpha_blend)
     endif()
 
     # --- ECS host-level integration: the pipeline through the core's MiniEcs ---

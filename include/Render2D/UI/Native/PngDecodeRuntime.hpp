@@ -54,6 +54,18 @@ struct PngDecodeRuntime {
         std::span<const U8> png_bytes_,
         std::span<U8> out_pixels_,
         PngImageInfo& out_info_) noexcept;
+
+    // Same, with premultiply_alpha_ = true scaling each pixel's RGB by its alpha
+    // (round-to-nearest) -- the representation the UI premultiplied-alpha blend
+    // pipeline consumes (decision #27; premultiplying at decode/upload is the
+    // standard load-time conversion, cheaper than per-frame shader work and
+    // filter-friendly). PNG stores straight alpha; the 3-arg overload stays
+    // straight for consumers that need the unmultiplied channels.
+    static PngStatus decodeRgba8(
+        std::span<const U8> png_bytes_,
+        std::span<U8> out_pixels_,
+        PngImageInfo& out_info_,
+        bool premultiply_alpha_) noexcept;
 };
 
 } // namespace Render2D::UI

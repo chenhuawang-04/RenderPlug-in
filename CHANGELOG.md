@@ -6,6 +6,35 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — alpha blending (2026-12-21)
+
+- **Stacking-aware paint order + multiply-down opacity + premultiplied-alpha
+  GPU blending.** `PaintOrderSystem` (pure spans, umbrella) computes the
+  painter's order over the flattened tree: pre-order DFS with siblings sorted
+  stably by (z-index, row) -- CSS 2.1 Appendix E first cut; a z-raised
+  child's subtree stays contiguous, which is the stacking-context grouping --
+  and each row's effective opacity as the clamped ancestor product
+  (multiply-down, the Unity CanvasGroup / UMG semantic; true CSS group
+  opacity via offscreen compositing is a documented follow-up). Zero
+  allocation: one 3n-word caller scratch (child links + DFS stack).
+  `PaintSystem::runOrdered` emits core `Sprite`s in that order (slot i from
+  row paint_order_[i], source_id preserved), folding effective opacity into
+  alpha and optionally premultiplying RGB by A -- with shared (layer,
+  material, texture) keys the core's stable radix sort preserves the
+  emission order exactly, which is also the maximally batchable arrangement.
+  `PngDecodeRuntime::decodeRgba8` gains a premultiply-alpha overload
+  (load-time conversion, the standard practice; straight-alpha 3-arg form
+  unchanged). GPU: `UiBlendRenderRuntime` owns its own
+  `vkCreateGraphicsPipelines` (the core pipeline config hardcodes blending
+  off and the core is read-only) with premultiplied source-over factors
+  (ONE / ONE_MINUS_SRC_ALPHA), drawing the whole quad stream in one call --
+  Vulkan's rasterization-order guarantee blends per-pixel in primitive
+  submission order, i.e. exactly the painter's order. Embedded
+  `shaders/blend.{vert,frag}` premultiply at output. Tests
+  `render2d.ui.paint_order` (34 checks) and `render2d.ui.alpha_blend`
+  (real-GPU readback: hand-computed overlap colors plus a reversed-order
+  pass proving painter's order; 14 checks); design decision #27.
+
 ### Added — inline flow layout (2026-12-21)
 
 - **`InlineLayoutSystem` + `display:inline` consumption.** Atomic inline
