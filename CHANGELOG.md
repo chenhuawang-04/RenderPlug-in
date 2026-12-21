@@ -6,6 +6,40 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — overflow clipping + scroll containers (2026-12-21)
+
+- **Per-axis clip resolution + scroll clamping/shifting + per-quad GPU
+  scissors.** `ClipRectSystem` (pure spans, umbrella) finally consumes
+  `LayoutMode.overflow_x/y`: `hidden`/`scroll`/`clip` clip a row's
+  DESCENDANTS (never itself) to its padding box (= element box; border
+  widths are not layout inputs, the same documented approximation as
+  LayoutSystem), composing by per-axis INTERSECTION down the tree -- a row's
+  clip is its parent's clip intersected with the parent's box on each axis
+  the parent clips (`overflow-x:hidden` clips only x, `visible` adds
+  nothing), roots start from the viewport, empty intersections collapse to
+  zero extent. The output `ClipRect` (shared POD, GridTrack pattern) maps
+  1:1 to `VkRect2D` scissors -- rectangular clipping costs zero extra
+  geometry and no stencil. `ScrollShiftSystem` (pure spans, mutates both
+  spans in place) makes `overflow:scroll/hidden` elements scroll containers:
+  pass 1 unions subtree boxes bottom-up on the layout's unshifted
+  coordinates, pass 2 clamps each container's `ScrollOffset` into
+  [0, subtree-union minus container extent] per axis (shift-invariant under
+  nesting; non-scrollable axes force 0), then shifts descendants by
+  -offset -- the container itself never moves, nested containers accumulate.
+  One 6n-float caller scratch, zero allocation. Wheel/keyboard input that
+  WRITES offsets stays host interaction work; this system is the pure layout
+  consequence. Documented first-cut simplifications: container padding is
+  not subtracted from the scrollable excess, and negative overflow yields no
+  scrollable range. GPU: `UiBlendRenderRuntime::renderQuadsClipped` applies
+  one clamped scissor per quad (one `vkCmdSetScissor` + `vkCmdDraw` each --
+  batch-splitting at clip boundaries, imgui/Clay style) via a refactored
+  private `renderImpl`; the scissor-free `renderQuads` signature is
+  unchanged. Recommended order: layout, ScrollShiftSystem, ClipRectSystem,
+  paint. Tests `render2d.ui.clip_rect` (25 checks) and
+  `render2d.ui.clip_render` (real-GPU readback: a half-green quad scissored
+  to half width blends (128,128,0) inside the window and leaves pixels
+  outside untouched; 9 checks); design decision #28.
+
 ### Added — alpha blending (2026-12-21)
 
 - **Stacking-aware paint order + multiply-down opacity + premultiplied-alpha

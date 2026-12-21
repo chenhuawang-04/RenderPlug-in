@@ -184,12 +184,45 @@ public:
         U32 height_,
         std::span<U8> out_pixels_) noexcept
     {
+        return renderImpl(quads_, {}, vertex_scratch_, clear_rgba_, width_, height_, out_pixels_);
+    }
+
+    // Same, with one scissor rectangle per quad (CSS overflow clipping,
+    // decision #28: ClipRect maps 1:1 to VkRect2D). scissors_[i] applies to
+    // quads_[i]'s draw; rectangles are clamped to the target. One
+    // vkCmdSetScissor + vkCmdDraw per quad -- batch-splitting at clip
+    // boundaries is exactly what the production path does (imgui/Clay style).
+    UiBlendRenderStatus renderQuadsClipped(
+        std::span<const UiBlendQuad> quads_,
+        std::span<const VkRect2D> scissors_,
+        std::span<UiBlendVertex> vertex_scratch_,
+        const float (&clear_rgba_)[4],
+        U32 width_,
+        U32 height_,
+        std::span<U8> out_pixels_) noexcept
+    {
+        return renderImpl(quads_, scissors_, vertex_scratch_, clear_rgba_, width_, height_, out_pixels_);
+    }
+
+private:
+    UiBlendRenderStatus renderImpl(
+        std::span<const UiBlendQuad> quads_,
+        std::span<const VkRect2D> scissors_,
+        std::span<UiBlendVertex> vertex_scratch_,
+        const float (&clear_rgba_)[4],
+        U32 width_,
+        U32 height_,
+        std::span<U8> out_pixels_) noexcept
+    {
         U64 byte_count = 0U;
         if (!initialized || !makeRgba8ByteCount(width_, height_, out_pixels_.size(), byte_count)) {
             return UiBlendRenderStatus::InvalidInput;
         }
         const Usize quad_count = quads_.size();
         if (vertex_scratch_.size() < quad_count * kVerticesPerQuad) {
+            return UiBlendRenderStatus::InvalidInput;
+        }
+        if (!scissors_.empty() && scissors_.size() != quad_count) {
             return UiBlendRenderStatus::InvalidInput;
         }
 
@@ -230,7 +263,8 @@ public:
 
         if (transients_ok) {
             status = recordAndFlush(color_target, vertex_buffer, readback_buffer, clear_rgba_,
-                                    width_, height_, static_cast<U32>(quad_count * kVerticesPerQuad));
+                                    width_, height_, static_cast<U32>(quad_count),
+                                    scissors_.empty() ? nullptr : scissors_.data());
             if (status == UiBlendRenderStatus::Ok &&
                 resource_runtime.readBuffer(readback_buffer, out_pixels_.data(), byte_count, 0U).code != Render2D::NativeStatusCode::Ok) {
                 status = UiBlendRenderStatus::DeviceError;
@@ -243,6 +277,7 @@ public:
         return status;
     }
 
+public:
     bool isInitialized() const noexcept { return initialized; }
 
 private:
@@ -436,7 +471,8 @@ private:
         const Render2D::BufferRef<Provider, Dim>& vertex_buffer_,
         const Render2D::BufferRef<Provider, Dim>& readback_buffer_,
         const float (&clear_rgba_)[4],
-        U32 width_, U32 height_, U32 vertex_count_) noexcept
+        U32 width_, U32 height_, U32 quad_count_,
+        const VkRect2D* scissors_) noexcept
     {
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         if (command_runtime.beginCommandBuffer(command_ref, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT).code != Render2D::NativeStatusCode::Ok ||
@@ -493,11 +529,28 @@ private:
         const VkRect2D scissor{.offset = {0, 0}, .extent = {width_, height_}};
         vkCmdSetViewport(cmd, 0U, 1U, &viewport);
         vkCmdSetScissor(cmd, 0U, 1U, &scissor);
-        if (vertex_count_ > 0U) {
+        if (quad_count_ > 0U) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             const VkDeviceSize offset = 0U;
             vkCmdBindVertexBuffers(cmd, 0U, 1U, &native_vertex, &offset);
-            vkCmdDraw(cmd, vertex_count_, 1U, 0U, 0U);
+            if (scissors_ == nullptr) {
+                vkCmdDraw(cmd, quad_count_ * 6U, 1U, 0U, 0U);
+            } else {
+                // One scissor + draw per quad, in span order (painter's order);
+                // rectangles clamped to the target.
+                for (U32 i = 0U; i < quad_count_; ++i) {
+                    const VkRect2D s = scissors_[i];
+                    const auto sx = s.offset.x < 0 ? 0 : s.offset.x;
+                    const auto sy = s.offset.y < 0 ? 0 : s.offset.y;
+                    const U32 ex = static_cast<U32>(sx) + s.extent.width > width_
+                        ? width_ - static_cast<U32>(sx) : s.extent.width;
+                    const U32 ey = static_cast<U32>(sy) + s.extent.height > height_
+                        ? height_ - static_cast<U32>(sy) : s.extent.height;
+                    const VkRect2D clamped{.offset = {sx, sy}, .extent = {ex, ey}};
+                    vkCmdSetScissor(cmd, 0U, 1U, &clamped);
+                    vkCmdDraw(cmd, 6U, 1U, i * 6U, 0U);
+                }
+            }
         }
         vkCmdEndRendering(cmd);
 

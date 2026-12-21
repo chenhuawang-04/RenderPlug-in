@@ -13,6 +13,7 @@
 
 #include "Render2D/UI/Component/Animation.hpp"
 #include "Render2D/UI/Component/BoxModel.hpp"
+#include "Render2D/UI/Component/Clip.hpp"
 #include "Render2D/UI/Component/Flex.hpp"
 #include "Render2D/UI/Component/Grid.hpp"
 #include "Render2D/UI/Component/Hierarchy.hpp"
@@ -29,6 +30,7 @@
 #include "Render2D/UI/Event/Event.hpp"
 
 #include "Render2D/UI/System/AnimationSystem.hpp"
+#include "Render2D/UI/System/ClipRectSystem.hpp"
 #include "Render2D/UI/System/EventRouteSystem.hpp"
 #include "Render2D/UI/System/FlexLayoutSystem.hpp"
 #include "Render2D/UI/System/GridLayoutSystem.hpp"
@@ -39,6 +41,7 @@
 #include "Render2D/UI/System/MaterialResolveSystem.hpp"
 #include "Render2D/UI/System/PaintOrderSystem.hpp"
 #include "Render2D/UI/System/PaintSystem.hpp"
+#include "Render2D/UI/System/ScrollShiftSystem.hpp"
 #include "Render2D/UI/System/StyleResolveSystem.hpp"
 #include "Render2D/UI/System/TextLayoutSystem.hpp"
 #include "Render2D/UI/System/TextSystem.hpp"
