@@ -1,0 +1,33 @@
+#version 450
+
+// UI video YCbCr -> RGB (the GPU color path). Sample an NV12 image through a
+// VkSamplerYcbcrConversion: the YUV->RGB matrix, range expansion and chroma upsampling all
+// happen in fixed-function hardware inside texture(), so this shader just samples and packs.
+// One invocation per output pixel; the converted RGBA8 is written to a storage buffer that
+// Native::UiVideoYcbcrSampler reads back. This is the zero-CPU-convert alternative to
+// VideoColorConvertSystem -- the modern high-performance color stage.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+// binding 0: the NV12 image + an IMMUTABLE ycbcr sampler (required for ycbcr conversion).
+layout(set = 0, binding = 0) uniform sampler2D ycbcr_image;
+// binding 1: tightly-packed RGBA8 output, one uint (packUnorm4x8) per pixel.
+layout(set = 0, binding = 1) writeonly buffer OutRgba { uint pixels[]; };
+
+layout(push_constant) uniform Push {
+    uint width;
+    uint height;
+} pc;
+
+void main()
+{
+    uvec2 gid = gl_GlobalInvocationID.xy;
+    if (gid.x >= pc.width || gid.y >= pc.height) {
+        return;
+    }
+    // Sample at pixel centers; the ycbcr conversion turns YUV texels into RGBA here.
+    vec2 uv = (vec2(gid) + vec2(0.5)) / vec2(float(pc.width), float(pc.height));
+    vec4 rgba = texture(ycbcr_image, uv);
+    // packUnorm4x8 puts .x in the low byte, so a little-endian readback is R,G,B,A.
+    pixels[gid.y * pc.width + gid.x] = packUnorm4x8(rgba);
+}
