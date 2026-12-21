@@ -1,0 +1,64 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "clang-ninja-debug",
+      "displayName": "Clang Ninja Debug",
+      "description": "Full in-repo build: PNG runtime + Vulkan runtime (pulls the Render2D core graph) + all tests. Needs a Vulkan SDK; GPU tests graceful-skip without a device.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "RENDER2D_UI_BUILD_TESTS": "ON",
+        "RENDER2D_UI_BUILD_PNG_RUNTIME": "ON",
+        "RENDER2D_UI_BUILD_VULKAN_RUNTIME": "ON"
+      }
+    },
+    {
+      "name": "clang-ninja-lean",
+      "displayName": "Clang Ninja Lean (no Vulkan)",
+      "description": "Lean build: pure-POD components/systems + PNG decode only, no Vulkan SDK and no core dependency graph. Proves the Vulkan-free configure stays clean.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_lean",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "RENDER2D_UI_BUILD_TESTS": "ON",
+        "RENDER2D_UI_BUILD_PNG_RUNTIME": "ON",
+        "RENDER2D_UI_BUILD_VULKAN_RUNTIME": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "clang-ninja-debug",
+      "configurePreset": "clang-ninja-debug"
+    },
+    {
+      "name": "clang-ninja-lean",
+      "configurePreset": "clang-ninja-lean"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "clang-ninja-debug",
+      "configurePreset": "clang-ninja-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "clang-ninja-lean",
+      "configurePreset": "clang-ninja-lean",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

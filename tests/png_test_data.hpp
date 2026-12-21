@@ -1,7 +1,7 @@
 #pragma once
 
 // AUTO-GENERATED (76 bytes) -- a 2x2 RGBA PNG embedded as bytes so the
-// decode test needs no file I/O (and no std::vector). Pixels, top-to-bottom RGBA:
+// decode test needs no file I/O (and no dynamic array). Pixels, top-to-bottom RGBA:
 //   row0: (255,0,0,255) (0,255,0,255)
 //   row1: (0,0,255,255) (255,255,255,128)
 // Regenerate via the python snippet in the commit that added this file.

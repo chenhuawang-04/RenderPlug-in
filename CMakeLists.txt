@@ -1,20 +1,26 @@
 # Render2D::UI -- a generic, header-only UI component library built on Render2D.
 #
-# Batch-1 wiring (UI_DESIGN.md §9): the components and pure systems only need the
-# core's header-only types, which in turn only need fast_math. So this stays a
-# lean INTERFACE library that consumes the Render2D headers + fast_math include
-# directly, WITHOUT building the core's full Vulkan/MemoryCenter/ThreadCenter
-# dependency graph. When the Native decode backends (libpng/zlib) and the Bridge
-# lowering land, this will switch to add_subdirectory(Render2D) / find_package.
+# Two consumption shapes (docs/UI_DESIGN.md §9):
+#   * LEAN (the default render2d_ui INTERFACE target): the Strict-POD components
+#     and pure systems need only the core's header-only types + fast_math, so
+#     this target consumes the Render2D headers + fast_math include directly,
+#     WITHOUT the core's Vulkan/MemoryCenter/ThreadCenter dependency graph.
+#   * VULKAN (RENDER2D_UI_BUILD_VULKAN_RUNTIME=ON): the GPU runtimes (image
+#     upload, SDF render, video decode/ycbcr, texture ring) pull the core's full
+#     graph by add_subdirectory'ing the sibling Render2D checkout and linking
+#     Render2D::Render2D, isolated behind render2d_ui_vulkan_support.
 #
 # This library owns NO ECS and NO lifecycle: tests drive the span-only systems
 # with flat row arrays, exactly the shape a host ECS (production) or the core's
-# tests/support MiniEcs (later integration) produces.
+# tests/support MiniEcs produces (see tests/ecs_integration_test.cpp).
 
 # 3.28 matches the Render2D core: when RENDER2D_UI_BUILD_VULKAN_RUNTIME is ON this
 # add_subdirectory's the core, whose own cmake_minimum_required is 3.28.
 cmake_minimum_required(VERSION 3.28)
 project(Render2D_UI CXX)
+
+# clang-tidy consumption (-p build), same as the core.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # --- where to find the dependencies we consume as headers -------------------
 get_filename_component(_r2d_ui_default_core "${CMAKE_CURRENT_SOURCE_DIR}/../Render2D" ABSOLUTE)

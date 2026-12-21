@@ -32,7 +32,7 @@ using Render2D::U64;
 using Render2D::SystemStatusCode;
 namespace UI = Render2D::UI;
 
-// A tiny big-endian MP4 box builder over a fixed buffer (no std::vector). begin()/end()
+// A tiny big-endian MP4 box builder over a fixed buffer (no dynamic array). begin()/end()
 // back-patch each box's 32-bit size once its children are written.
 struct Mp4Builder {
     std::array<U8, 4096> buf{};
