@@ -187,6 +187,12 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_layout_sizing PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.layout_sizing COMMAND render2d_ui_layout_sizing)
 
+    add_executable(render2d_ui_position tests/position_test.cpp)
+    target_link_libraries(render2d_ui_position PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_position PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_position PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.position COMMAND render2d_ui_position)
+
     add_executable(render2d_ui_style_resolve tests/style_resolve_test.cpp)
     target_link_libraries(render2d_ui_style_resolve PRIVATE render2d_ui)
     target_include_directories(render2d_ui_style_resolve PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")

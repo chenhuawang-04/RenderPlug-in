@@ -48,6 +48,7 @@ using BoxSize = Render2D::UI::BoxSize<Provider, Dim>;
 using Padding = Render2D::UI::Padding<Provider, Dim>;
 using Margin = Render2D::UI::Margin<Provider, Dim>;
 using LayoutMode = Render2D::UI::LayoutMode<Provider, Dim>;
+using Offset = Render2D::UI::Offset<Provider, Dim>;
 using Background = Render2D::UI::Background<Provider, Dim>;
 using Opacity = Render2D::UI::Opacity<Provider, Dim>;
 using Visibility = Render2D::UI::Visibility<Provider, Dim>;
@@ -181,6 +182,7 @@ int main()
     const std::array<Padding, kN> pads{padAll(10.F), padAll(0.F), padAll(5.F), padAll(0.F), padAll(0.F)};
     const std::array<Margin, kN> margins{marTop(0.F), marTop(0.F), marTop(8.F), marTop(0.F), marTop(0.F)};
     const std::array<LayoutMode, kN> modes{block(), block(), block(), block(), block()};
+    const std::array<Offset, kN> offsets{};
 
     // ===== 1) StyleResolve: #id / .class -> Background (all idle) ===========
     std::array<InputState, kN> states{idle(), idle(), idle(), idle(), idle()};
@@ -226,6 +228,7 @@ int main()
         std::span<const Padding>(pads),
         std::span<const Margin>(margins),
         std::span<const LayoutMode>(modes),
+        std::span<const Offset>(offsets),
         viewport,
         std::span<CoreTransform>(xf),
         std::span<CoreLocalBounds>(local_bounds),

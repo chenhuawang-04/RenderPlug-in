@@ -6,6 +6,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — positioned layout (2026-12-21)
+
+- **`position: relative / absolute / fixed`.** New `Offset` component
+  (`top/right/bottom/left` + `kEdge*` set-flags) consumed by `LayoutSystem`
+  (new `offsets_` span parameter; existing callers pass a zero-initialised
+  span and behave exactly as before). `relative` applies a visual shift only
+  (siblings stack by the unshifted box); `absolute` leaves the flow -- no
+  parent auto-height contribution, no stack advance -- and anchors against
+  the parent's padding box (first cut: the parent border box, no
+  nearest-positioned-ancestor walk), stretching between `left`+`right` when
+  both are set with auto width and falling back to the static position for
+  unset edges; `fixed` is the same against the viewport. Out-of-flow subtrees
+  lay out normally against their own box. `sticky` stays deferred (needs
+  scroll state). Test `render2d.ui.position`; design decision #23.
+
 ### Added — dashed / dotted borders (2026-12-21)
 
 - **SDF dashed and dotted border styles.** `Border` gains `dash_len` (dash

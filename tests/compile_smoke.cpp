@@ -26,6 +26,7 @@ static_assert(kIsSupported<Render2D::UI::Margin<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::Border<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::LayoutMode<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::ZIndex<Provider, Dim>>);
+static_assert(kIsSupported<Render2D::UI::Offset<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::Background<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::Opacity<Provider, Dim>>);
 static_assert(kIsSupported<Render2D::UI::Visibility<Provider, Dim>>);

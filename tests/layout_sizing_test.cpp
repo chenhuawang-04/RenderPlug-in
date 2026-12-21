@@ -63,10 +63,11 @@ void runLayout(const std::array<U32, N>& parents_,
                std::array<CoreTransform, N>& xf_,
                std::array<CoreBounds, N>& bounds_)
 {
-    // Zero-init is exactly what we need: Margin{0,0,0,0} and LayoutMode{block,
-    // static, content-box, visible} are all zero-valued constants.
+    // Zero-init is exactly what we need: Margin{0,0,0,0}, LayoutMode{block,
+    // static, content-box, visible} and Offset{0 edges} are all zero-valued.
     const std::array<Margin<Provider, Dim>, N> margins{};
     const std::array<LayoutMode<Provider, Dim>, N> modes{};
+    const std::array<Render2D::UI::Offset<Provider, Dim>, N> offsets{};
     std::array<float, N> scratch{};
     const auto r = Layout::run(
         std::span<const U32>(parents_),
@@ -74,6 +75,7 @@ void runLayout(const std::array<U32, N>& parents_,
         std::span<const Padding<Provider, Dim>>(pads_),
         std::span<const Margin<Provider, Dim>>(margins),
         std::span<const LayoutMode<Provider, Dim>>(modes),
+        std::span<const Render2D::UI::Offset<Provider, Dim>>(offsets),
         viewport_,
         std::span<CoreTransform>(xf_),
         std::span<CoreBounds>(bounds_),

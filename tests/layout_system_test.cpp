@@ -63,6 +63,7 @@ int main()
     const std::array<Render2D::UI::Padding<Provider, Dim>, kN> pads{pad(10.F), pad(0.F), pad(0.F)};
     const std::array<Render2D::UI::Margin<Provider, Dim>, kN> margins{marTB(0.F), marTB(5.F), marTB(0.F)};
     const std::array<Render2D::UI::LayoutMode<Provider, Dim>, kN> modes{block(), block(), block()};
+    const std::array<Render2D::UI::Offset<Provider, Dim>, kN> offsets{};
 
     std::array<CoreTransform, kN> xf{};
     std::array<CoreBounds, kN> bounds{};
@@ -76,6 +77,7 @@ int main()
         std::span<const Render2D::UI::Padding<Provider, Dim>>(pads),
         std::span<const Render2D::UI::Margin<Provider, Dim>>(margins),
         std::span<const Render2D::UI::LayoutMode<Provider, Dim>>(modes),
+        std::span<const Render2D::UI::Offset<Provider, Dim>>(offsets),
         viewport,
         std::span<CoreTransform>(xf),
         std::span<CoreBounds>(bounds),

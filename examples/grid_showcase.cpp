@@ -153,6 +153,7 @@ int main(int argc, char** argv)
     const std::array<UI::Padding<Provider, Dim>, 3> page_pads{kNoPadding, kNoPadding, kNoPadding};
     const std::array<UI::Margin<Provider, Dim>, 3> page_margins{kNoMargin, kNoMargin, kNoMargin};
     const std::array<UI::LayoutMode<Provider, Dim>, 3> page_modes{kBlockMode, kBlockMode, kBlockMode};
+    const std::array<UI::Offset<Provider, Dim>, 3> page_offsets{};
     std::array<CoreTransform, 3> page_xf{};
     std::array<CoreBounds, 3> page_bounds{};
     std::array<float, 3> page_scratch{};
@@ -161,6 +162,7 @@ int main(int argc, char** argv)
         std::span<const UI::Padding<Provider, Dim>>(page_pads),
         std::span<const UI::Margin<Provider, Dim>>(page_margins),
         std::span<const UI::LayoutMode<Provider, Dim>>(page_modes),
+        std::span<const UI::Offset<Provider, Dim>>(page_offsets),
         {.world_x = 0.F, .world_y = 0.F, .width = static_cast<float>(kPageW), .height = static_cast<float>(kPageH)},
         std::span<CoreTransform>(page_xf), std::span<CoreBounds>(page_bounds),
         std::span<float>(page_scratch));

@@ -40,9 +40,9 @@ inline constexpr U32 kDisplayNone        = 5U; // not laid out, not painted
 // LayoutMode.position values.
 inline constexpr U32 kPositionStatic   = 0U;
 inline constexpr U32 kPositionRelative = 1U;
-inline constexpr U32 kPositionAbsolute = 2U; // deferred
-inline constexpr U32 kPositionFixed    = 3U; // deferred
-inline constexpr U32 kPositionSticky   = 4U; // deferred
+inline constexpr U32 kPositionAbsolute = 2U; // out of flow; containing block = parent's padding box
+inline constexpr U32 kPositionFixed    = 3U; // out of flow; containing block = the viewport
+inline constexpr U32 kPositionSticky   = 4U; // deferred (needs scroll state)
 
 // LayoutMode.box_sizing values.
 inline constexpr U32 kBoxSizingContentBox = 0U;
@@ -96,11 +96,30 @@ struct LayoutMode {
 template<class Provider, class Dim>
 struct ZIndex { I32 value; }; // lowered to core RenderLayer / sort_key
 
+// Offset.edge_flags values: which edges are set. An edge not flagged is
+// "auto" (ignored) -- the box keeps its static position on that axis side.
+inline constexpr U32 kEdgeTop    = 1U << 0;
+inline constexpr U32 kEdgeRight  = 1U << 1;
+inline constexpr U32 kEdgeBottom = 1U << 2;
+inline constexpr U32 kEdgeLeft   = 1U << 3;
+
+// CSS top/right/bottom/left. Consumed by position:relative (visual shift from
+// the static position), :absolute (against the parent's padding box) and
+// :fixed (against the viewport); ignored for static. When BOTH left and right
+// are set on an out-of-flow box with auto width, the width stretches to fill
+// between them (same for top/bottom + auto height is future work).
+template<class Provider, class Dim>
+struct Offset {
+    float top, right, bottom, left;
+    U32   edge_flags; // kEdge* bitmask
+};
+
 RENDER2D_UI_REGISTER_COMPONENT(BoxSize);
 RENDER2D_UI_REGISTER_COMPONENT(Padding);
 RENDER2D_UI_REGISTER_COMPONENT(Margin);
 RENDER2D_UI_REGISTER_COMPONENT(Border);
 RENDER2D_UI_REGISTER_COMPONENT(LayoutMode);
 RENDER2D_UI_REGISTER_COMPONENT(ZIndex);
+RENDER2D_UI_REGISTER_COMPONENT(Offset);
 
 } // namespace Render2D::UI

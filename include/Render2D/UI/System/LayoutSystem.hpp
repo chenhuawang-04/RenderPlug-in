@@ -28,6 +28,16 @@
 // A percent HEIGHT resolves only against a definite parent content height
 // (parent sized in px, or a percent chain that bottoms out in px/viewport);
 // against an auto parent it falls back to auto, matching CSS.
+//
+// Positioning: static is normal flow; relative adds the Offset shift to its
+// static position (left/top win over right/bottom); absolute leaves the flow
+// (no auto-height contribution, no stack advance) and is placed by Offset
+// against the PARENT'S PADDING BOX (first cut: the parent border box, since
+// border widths are not layout inputs -- there is no nearest-positioned-
+// ancestor walk yet); fixed is the same against the viewport. Out-of-flow
+// auto width fills the containing block, or stretches between left+right when
+// both are set; an edge left unset falls back to the static position.
+// position:sticky stays deferred (needs scroll state).
 
 #include "Render2D/UI/Component/BoxModel.hpp"
 
@@ -58,6 +68,7 @@ struct LayoutSystem {
         std::span<const Padding<Provider, Dim>> paddings_,
         std::span<const Margin<Provider, Dim>> margins_,
         std::span<const LayoutMode<Provider, Dim>> layout_modes_,
+        std::span<const Offset<Provider, Dim>> offsets_,
         Viewport viewport_,
         std::span<Render2D::Transform<Provider, Dim>> out_transforms_,
         std::span<Render2D::LocalBounds<Provider, Dim>> out_bounds_,
@@ -71,7 +82,8 @@ struct LayoutSystem {
                 return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
             }
             if (box_sizes_.size() != n || paddings_.size() != n || margins_.size() != n ||
-                layout_modes_.size() != n || out_transforms_.size() != n || out_bounds_.size() != n ||
+                layout_modes_.size() != n || offsets_.size() != n ||
+                out_transforms_.size() != n || out_bounds_.size() != n ||
                 scratch_.size() != n) {
                 return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
             }
@@ -81,6 +93,8 @@ struct LayoutSystem {
             const auto* const box = box_sizes_.data();
             const auto* const pad = paddings_.data();
             const auto* const mar = margins_.data();
+            const auto* const mode = layout_modes_.data();
+            const auto* const off = offsets_.data();
             auto* const xf = out_transforms_.data();
             auto* const bounds = out_bounds_.data();
             float* const scratch = scratch_.data();
@@ -102,6 +116,8 @@ struct LayoutSystem {
             // -1 marks "indefinite" (auto somewhere up the chain).
             for (U32 row = 0U; row < count; ++row) {
                 const U32 parent = parents[row];
+                const U32 pos = mode[row].position;
+                const bool out_of_flow = pos == kPositionAbsolute || pos == kPositionFixed;
                 float parent_content_w;
                 float parent_content_world_x;
                 float parent_content_h_def;
@@ -115,13 +131,31 @@ struct LayoutSystem {
                     parent_content_h_def = boxHeight(bounds[parent]); // pass-A stash
                 }
 
+                // Containing block for out-of-flow boxes: the viewport for
+                // fixed (and for a positioned root), else the parent's box.
+                float cont_w = parent_content_w;
+                float cont_x = parent_content_world_x;
+                if (out_of_flow) {
+                    if (pos == kPositionFixed || parent == kNoRow) {
+                        cont_w = viewport_.width;
+                        cont_x = viewport_.world_x;
+                    } else {
+                        cont_w = boxWidth(bounds[parent]);
+                        cont_x = xf[parent].position_x;
+                    }
+                }
+
+                const bool has_left = (off[row].edge_flags & kEdgeLeft) != 0U;
+                const bool has_right = (off[row].edge_flags & kEdgeRight) != 0U;
                 float width;
                 if (box[row].width_mode == kSizePx) {
                     width = box[row].width;
                 } else if (box[row].width_mode == kSizePercent) {
-                    width = parent_content_w * box[row].width; // width holds the 0..1 fraction
+                    width = cont_w * box[row].width; // width holds the 0..1 fraction
+                } else if (out_of_flow && has_left && has_right) {
+                    width = cont_w - off[row].left - off[row].right; // stretch between the edges
                 } else {
-                    width = parent_content_w - mar[row].left - mar[row].right; // fill
+                    width = cont_w - mar[row].left - mar[row].right; // fill
                 }
                 width = clampBoxExtent(width, box[row].min_w, box[row].max_w);
 
@@ -140,9 +174,23 @@ struct LayoutSystem {
                     }
                 }
 
+                float pos_x;
+                if (out_of_flow && has_left) {
+                    pos_x = cont_x + off[row].left;
+                } else if (out_of_flow && has_right) {
+                    pos_x = cont_x + cont_w - off[row].right - width;
+                } else {
+                    pos_x = parent_content_world_x + mar[row].left; // static x
+                }
+                if (pos == kPositionRelative) {
+                    // visual shift from the static position; left wins over right
+                    if (has_left)       { pos_x += off[row].left; }
+                    else if (has_right) { pos_x -= off[row].right; }
+                }
+
                 xf[row] = {
                     .source_id = row,
-                    .position_x = parent_content_world_x + mar[row].left,
+                    .position_x = pos_x,
                     .position_y = 0.F, // set in pass C
                     .rotation_radians = 0.F,
                     .scale_x = 1.F,
@@ -178,7 +226,10 @@ struct LayoutSystem {
                 height = clampBoxExtent(height, box[row].min_h, box[row].max_h);
                 bounds[row].bounds = makeAabb2(0.F, 0.F, width, height);
 
-                if (parent != kNoRow) {
+                // Out-of-flow boxes do not contribute to the parent's auto height.
+                const bool out_of_flow = mode[row].position == kPositionAbsolute ||
+                                         mode[row].position == kPositionFixed;
+                if (parent != kNoRow && !out_of_flow) {
                     scratch[parent] += height + mar[row].top + mar[row].bottom;
                 }
             }
@@ -188,14 +239,47 @@ struct LayoutSystem {
             // initialized to that node's content-box top.
             for (U32 row = 0U; row < count; ++row) {
                 const U32 parent = parents[row];
-                const float cursor = parent == kNoRow ? viewport_.world_y : scratch[parent];
-                const float world_y = cursor + mar[row].top;
-                xf[row].position_y = world_y;
-
+                const U32 pos = mode[row].position;
                 const float height = boxHeight(bounds[row]);
-                if (parent != kNoRow) {
-                    scratch[parent] = world_y + height + mar[row].bottom;
+                float world_y;
+                if (pos == kPositionAbsolute || pos == kPositionFixed) {
+                    // Containing block: viewport for fixed / positioned root,
+                    // else the parent's box (padding-box approximation).
+                    float cont_y;
+                    float cont_h;
+                    if (pos == kPositionFixed || parent == kNoRow) {
+                        cont_y = viewport_.world_y;
+                        cont_h = viewport_.height;
+                    } else {
+                        cont_y = xf[parent].position_y;
+                        cont_h = boxHeight(bounds[parent]);
+                    }
+                    const bool has_top = (off[row].edge_flags & kEdgeTop) != 0U;
+                    const bool has_bottom = (off[row].edge_flags & kEdgeBottom) != 0U;
+                    if (has_top) {
+                        world_y = cont_y + off[row].top;
+                    } else if (has_bottom) {
+                        world_y = cont_y + cont_h - off[row].bottom - height;
+                    } else {
+                        // static y: where the flow cursor stands, NOT advanced
+                        const float cursor = parent == kNoRow ? viewport_.world_y : scratch[parent];
+                        world_y = cursor + mar[row].top;
+                    }
+                    // no flow-cursor advance: out of flow
+                } else {
+                    const float cursor = parent == kNoRow ? viewport_.world_y : scratch[parent];
+                    const float flow_y = cursor + mar[row].top;
+                    world_y = flow_y;
+                    if (pos == kPositionRelative) {
+                        // visual shift only -- siblings stack by the UNSHIFTED y
+                        if ((off[row].edge_flags & kEdgeTop) != 0U)         { world_y += off[row].top; }
+                        else if ((off[row].edge_flags & kEdgeBottom) != 0U) { world_y -= off[row].bottom; }
+                    }
+                    if (parent != kNoRow) {
+                        scratch[parent] = flow_y + height + mar[row].bottom;
+                    }
                 }
+                xf[row].position_y = world_y;
                 scratch[row] = world_y + pad[row].top; // content-box top for this node's children
             }
 
