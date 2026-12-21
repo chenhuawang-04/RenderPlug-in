@@ -38,6 +38,23 @@
 // auto width fills the containing block, or stretches between left+right when
 // both are set; an edge left unset falls back to the static position.
 // position:sticky stays deferred (needs scroll state).
+//
+// Inline display: rows whose LayoutMode.display is kDisplayInline or
+// kDisplayInlineBlock EXIT the block stack exactly like out-of-flow boxes --
+// no auto-height contribution to the parent (pass B) and no stack-cursor
+// advance (pass C); they sit at the current flow position. Their real
+// placement is written afterwards by InlineLayoutSystem over the atoms of the
+// containing block. kDisplayNone and the flex/grid display values stay
+// unconsumed here (their own systems / paint stage).
+//
+// Measured content heights: an optional content_heights_ span (empty =
+// disabled, the legacy behaviour; otherwise one entry per row) lets a host
+// feed externally measured content heights -- from TextLayoutSystem's
+// TextMetrics.content_height or InlineLayoutSystem's out_content_height --
+// into auto-height rows (value >= 0 replaces the children-stack sum; a
+// negative entry means "no measurement, stack as usual"). The host flow is:
+// run layout once to get container widths, measure text/inline content
+// against those widths, then re-run with content_heights_ filled.
 
 #include "Render2D/UI/Component/BoxModel.hpp"
 
@@ -69,6 +86,7 @@ struct LayoutSystem {
         std::span<const Margin<Provider, Dim>> margins_,
         std::span<const LayoutMode<Provider, Dim>> layout_modes_,
         std::span<const Offset<Provider, Dim>> offsets_,
+        std::span<const float> content_heights_,
         Viewport viewport_,
         std::span<Render2D::Transform<Provider, Dim>> out_transforms_,
         std::span<Render2D::LocalBounds<Provider, Dim>> out_bounds_,
@@ -87,6 +105,9 @@ struct LayoutSystem {
                 scratch_.size() != n) {
                 return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
             }
+            if (content_heights_.size() != 0U && content_heights_.size() != n) {
+                return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
+            }
 
             const auto count = static_cast<U32>(n);
             const U32* const parents = parent_rows_.data();
@@ -95,6 +116,8 @@ struct LayoutSystem {
             const auto* const mar = margins_.data();
             const auto* const mode = layout_modes_.data();
             const auto* const off = offsets_.data();
+            const float* const content_h =
+                content_heights_.empty() ? nullptr : content_heights_.data();
             auto* const xf = out_transforms_.data();
             auto* const bounds = out_bounds_.data();
             float* const scratch = scratch_.data();
@@ -221,15 +244,24 @@ struct LayoutSystem {
                         ? parent_content_h_def * box[row].height
                         : pad[row].top + pad[row].bottom + scratch[row]; // indefinite: auto fallback
                 } else {
-                    height = pad[row].top + pad[row].bottom + scratch[row];
+                    // auto height: an externally measured content height (text /
+                    // inline flow, value >= 0) wins over the children-stack sum.
+                    const float content =
+                        (content_h != nullptr && content_h[row] >= 0.F) ? content_h[row]
+                                                                        : scratch[row];
+                    height = pad[row].top + pad[row].bottom + content;
                 }
                 height = clampBoxExtent(height, box[row].min_h, box[row].max_h);
                 bounds[row].bounds = makeAabb2(0.F, 0.F, width, height);
 
-                // Out-of-flow boxes do not contribute to the parent's auto height.
+                // Out-of-flow and inline-level boxes do not contribute to the
+                // parent's auto height (inline atoms are re-placed by
+                // InlineLayoutSystem against the containing block).
                 const bool out_of_flow = mode[row].position == kPositionAbsolute ||
                                          mode[row].position == kPositionFixed;
-                if (parent != kNoRow && !out_of_flow) {
+                const bool inline_flow = mode[row].display == kDisplayInline ||
+                                         mode[row].display == kDisplayInlineBlock;
+                if (parent != kNoRow && !out_of_flow && !inline_flow) {
                     scratch[parent] += height + mar[row].top + mar[row].bottom;
                 }
             }
@@ -275,7 +307,12 @@ struct LayoutSystem {
                         if ((off[row].edge_flags & kEdgeTop) != 0U)         { world_y += off[row].top; }
                         else if ((off[row].edge_flags & kEdgeBottom) != 0U) { world_y -= off[row].bottom; }
                     }
-                    if (parent != kNoRow) {
+                    // Inline-level rows sit at the flow position but do NOT
+                    // advance the stack cursor: InlineLayoutSystem re-places
+                    // the inline atoms against the containing block.
+                    const bool inline_flow = mode[row].display == kDisplayInline ||
+                                             mode[row].display == kDisplayInlineBlock;
+                    if (parent != kNoRow && !inline_flow) {
                         scratch[parent] = flow_y + height + mar[row].bottom;
                     }
                 }

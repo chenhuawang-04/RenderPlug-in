@@ -336,6 +336,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_grid_layout PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.grid_layout COMMAND render2d_ui_grid_layout)
 
+    # Inline flow: the atomic-box line breaker + LayoutSystem display:inline /
+    # measured-content-height consumption. Lean (pure POD spans).
+    add_executable(render2d_ui_inline_layout tests/inline_layout_test.cpp)
+    target_link_libraries(render2d_ui_inline_layout PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_inline_layout PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_inline_layout PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.inline_layout COMMAND render2d_ui_inline_layout)
+
     # --- end-to-end: the whole pipeline on one real tree ---
     add_executable(render2d_ui_integration tests/integration_test.cpp)
     target_link_libraries(render2d_ui_integration PRIVATE render2d_ui)

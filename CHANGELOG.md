@@ -6,6 +6,30 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — inline flow layout (2026-12-21)
+
+- **`InlineLayoutSystem` + `display:inline` consumption.** Atomic inline
+  boxes (`InlineBox{width, height, ascent, vertical_align}` -- shared POD,
+  GridTrack pattern: measured text runs, icons, laid-out inline-block
+  subtrees all arrive as atoms) are greedily wrapped into lines against the
+  container content width, one system call per container, writing core
+  `Transform` + `LocalBounds` per atom. Line model per CSS 2.1 section 10.8
+  first cut: line height = max atom height, line baseline = max baseline
+  ascent; `vertical-align: baseline/top/middle/bottom` resolve y (middle
+  centres in the line -- the spec's baseline + x-height/2 needs x-height,
+  documented approximation); an atom wider than the container gets its own
+  line and overflows; no inter-atom spacing or line gap (callers fold
+  margins/leading into extents). No fragmentation of text runs across lines
+  (full inline formatting context is later work). `LayoutSystem` now
+  consumes `display`: `kDisplayInline`/`kDisplayInlineBlock` rows exit the
+  block stack (no parent auto-height contribution, no cursor advance), and a
+  new `content_heights_` span (empty = legacy behaviour) lets hosts feed
+  externally measured content heights into auto-height rows -- the two-pass
+  host flow: layout for widths, measure text/inline content, re-run with
+  heights. All six existing `LayoutSystem::run` call sites pass an empty
+  span and behave exactly as before. Test `render2d.ui.inline_layout`
+  (47 checks); design decision #26.
+
 ### Added — multi-line text layout (2026-12-21)
 
 - **`TextLayoutSystem` multi-line text layout.** New pure-span system
