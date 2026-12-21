@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The UI consumes the Render2D core as a SIBLING checkout (../Render2D) plus a
+# fast_math include dir. Both are public; the refs are pinned here and bumped
+# deliberately, mirroring the core's pinned-fetch reproducibility discipline.
+env:
+  R2D_CORE_REPO: https://github.com/chenhuawang-04/Render2D.git
+  R2D_CORE_REF: v0.1.0
+  FAST_MATH_REPO: https://github.com/chenhuawang-04/Melosyne-Math.git
+  FAST_MATH_REF: 83b1977f0c6549512c308ea8295e7ff908bc1849
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Portable tier: architecture-invariant guardrails that need no core checkout,
+  # no Vulkan SDK, no GPU, and no build. Runs on every push and every PR.
+  # ---------------------------------------------------------------------------
+  portable-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Constraint scan (std::vector / Vulkan memory API / local math)
+        run: bash scripts/scan_constraints.sh
+
+      - name: Merge-conflict marker scan
+        run: |
+          if git grep -nI -E '^(<<<<<<<|>>>>>>>)( |$)' -- ':(exclude)third_party'; then
+            echo "::error::merge conflict markers found"
+            exit 1
+          fi
+          echo "no conflict markers"
+
+      - name: Validate CMakePresets.json
+        run: python3 -c "import json; json.load(open('CMakePresets.json')); print('CMakePresets.json is valid JSON')"
+
+  # ---------------------------------------------------------------------------
+  # Full tier: configure -> build -> ctest for BOTH the full preset (Vulkan
+  # runtime ON, core graph fetched by the core's own three-tier resolver) and
+  # the lean preset (Vulkan OFF, header-only + PNG). No GPU is present, so the
+  # device-gated tests (image/video upload, SDF render, video decode/ycbcr)
+  # graceful-skip: green here does NOT prove the GPU paths ran.
+  # ---------------------------------------------------------------------------
+  full-build:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Check out the Render2D core as a sibling (pinned)
+        run: |
+          git clone --depth 1 --branch "$R2D_CORE_REF" "$R2D_CORE_REPO" "$GITHUB_WORKSPACE/../Render2D"
+          git -C "$GITHUB_WORKSPACE/../Render2D" rev-parse HEAD
+
+      - name: Check out fast_math for the lean include path (pinned)
+        run: |
+          git clone "$FAST_MATH_REPO" "$GITHUB_WORKSPACE/../fast_math"
+          git -C "$GITHUB_WORKSPACE/../fast_math" checkout "$FAST_MATH_REF"
+          git -C "$GITHUB_WORKSPACE/../fast_math" rev-parse HEAD
+
+      - name: Install toolchain (clang 22, ninja) + Vulkan loader/headers
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22 all
+          sudo apt-get install -y ninja-build
+          sudo apt-get update
+          sudo apt-get install -y libvulkan-dev vulkan-validationlayers
+
+      - name: Configure (Debug, Vulkan runtime ON)
+        run: >
+          cmake --preset clang-ninja-debug
+          -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+          -DRENDER2D_UI_FAST_MATH_INCLUDE_DIR="$GITHUB_WORKSPACE/../fast_math/include"
+      - name: Build (Debug)
+        run: cmake --build --preset clang-ninja-debug
+      - name: Test (Debug)
+        run: ctest --preset clang-ninja-debug
+
+      - name: Configure (Lean, Vulkan runtime OFF)
+        run: >
+          cmake --preset clang-ninja-lean
+          -DCMAKE_C_COMPILER=clang-22 -DCMAKE_CXX_COMPILER=clang++-22
+          -DRENDER2D_UI_FAST_MATH_INCLUDE_DIR="$GITHUB_WORKSPACE/../fast_math/include"
+      - name: Build (Lean)
+        run: cmake --build --preset clang-ninja-lean
+      - name: Test (Lean)
+        run: ctest --preset clang-ninja-lean
+
+      - name: clang-tidy (config + representative TU)
+        run: |
+          clang-tidy-22 --verify-config --config-file=.clang-tidy
+          clang-tidy-22 -p build --quiet tests/compile_smoke.cpp
+
+      - name: Constraint scan
+        run: bash scripts/scan_constraints.sh
