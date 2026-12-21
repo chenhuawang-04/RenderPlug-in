@@ -14,8 +14,10 @@
 // it, so LayoutSystem emits world-space Transform.position.
 //
 // Flattening (UI_DESIGN.md §4.4): the tree lives only in parent_rows[]; rows MUST
-// be depth-sorted ascending (parent before child). Block flow is then three
+// be depth-sorted ascending (parent before child). Block flow is then four
 // linear passes, no recursion:
+//   0 (bottom-up) : intrinsic min/max-content CONTENT widths -- host-measured
+//                   (content_widths_) or derived from the in-flow children.
 //   A (top-down)  : width + world x from the parent's content box.
 //   B (bottom-up) : auto height = padding + border + collapsed children stack,
 //                   plus per-row effective (collapsed) margins.
@@ -23,6 +25,25 @@
 //                   margin gaps.
 // All per-row accumulators live in a caller-provided 6n-float scratch span, so
 // the system never allocates (matching the core's no-hot-path-allocation rule).
+// Pass 0 reuses the pass-B effective-margin slots (eff_top/eff_bot) for its
+// intrinsic widths -- pass A reads them before pass B overwrites them.
+//
+// INTRINSIC SIZING (decision #31): width:min-content / max-content resolve to
+// the measured-or-derived intrinsic CONTENT width; an out-of-flow box with
+// auto width and at most one edge set, and an inline-block with auto width,
+// shrink-to-fit: min(max(min-content, available), max-content), the CSS 2.1
+// section 10.3.7/10.3.9 formula with the available width in the content
+// domain (containing block minus margins, set offsets, padding and border).
+// Per CSS Basic Box Model 3 section 11 the intrinsic keywords are NOT
+// influenced by box-sizing -- they always size the content box, so the border
+// box grows by padding + border; min/max still clamp in the property's
+// domain. Percent-width rows are unresolvable bottom-up and derive from their
+// children (treated as auto for intrinsic sizing); inline-level rows are
+// skipped as contributors (their container's host measurement carries them).
+// aspect-ratio (optional aspect_ratios_ span; entry <= 0 = unset) transfers a
+// definite width into a PREFERRED auto height -- content still wins when
+// taller (max of the two); under box-sizing:border-box the ratio applies to
+// the border box (CSS Box Sizing 4 section 5.3).
 //
 // BOX MODEL (decision #30): LocalBounds IS the BORDER box. Border widths are
 // real layout inputs (optional borders_ span; empty = all-zero borders).
@@ -55,9 +76,9 @@
 // (no auto-height contribution, no stack advance) and is placed by Offset
 // against the PARENT'S PADDING BOX (border widths now real; still no nearest-
 // positioned-ancestor walk); fixed is the same against the viewport. Out-of-
-// flow auto width fills the containing block, or stretches between left+right
-// when both are set; an edge left unset falls back to the static position.
-// position:sticky stays deferred (needs scroll state).
+// flow auto width shrinks to fit (decision #31), or stretches between
+// left+right when both are set; an edge left unset falls back to the static
+// position. position:sticky stays deferred (needs scroll state).
 //
 // Inline display: rows whose LayoutMode.display is kDisplayInline or
 // kDisplayInlineBlock EXIT the block stack exactly like out-of-flow boxes --
@@ -108,6 +129,8 @@ struct LayoutSystem {
         std::span<const LayoutMode<Provider, Dim>> layout_modes_,
         std::span<const Offset<Provider, Dim>> offsets_,
         std::span<const float> content_heights_,
+        std::span<const IntrinsicSize> content_widths_, // empty = disabled; min_w < 0 = derive
+        std::span<const float> aspect_ratios_,          // empty = disabled; <= 0 = unset
         Viewport viewport_,
         std::span<Render2D::Transform<Provider, Dim>> out_transforms_,
         std::span<Render2D::LocalBounds<Provider, Dim>> out_bounds_,
@@ -127,7 +150,9 @@ struct LayoutSystem {
                 return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
             }
             if ((!borders_.empty() && borders_.size() != n) ||
-                (content_heights_.size() != 0U && content_heights_.size() != n)) {
+                (content_heights_.size() != 0U && content_heights_.size() != n) ||
+                (content_widths_.size() != 0U && content_widths_.size() != n) ||
+                (aspect_ratios_.size() != 0U && aspect_ratios_.size() != n)) {
                 return {.code = SystemStatusCode::InvalidInput, .read_count = 0U, .write_count = 0U};
             }
 
@@ -141,6 +166,10 @@ struct LayoutSystem {
             const auto* const off = offsets_.data();
             const float* const content_h =
                 content_heights_.empty() ? nullptr : content_heights_.data();
+            const IntrinsicSize* const content_w =
+                content_widths_.empty() ? nullptr : content_widths_.data();
+            const float* const aspect =
+                aspect_ratios_.empty() ? nullptr : aspect_ratios_.data();
             auto* const xf = out_transforms_.data();
             auto* const bounds = out_bounds_.data();
 
@@ -180,6 +209,63 @@ struct LayoutSystem {
                 const U32 parent = parents[row];
                 if (parent != kNoRow && (parent >= count || parent >= row)) {
                     return {.code = SystemStatusCode::InvalidInput, .read_count = row, .write_count = 0U};
+                }
+            }
+
+            // --- Pass 0: intrinsic content widths (bottom-up) ----------------
+            // eff_top/eff_bot double as each row's min/max-content CONTENT
+            // width (pass A consumes them; pass B overwrites them with the
+            // effective margins). accum/open_m double as each parent's running
+            // max over already-processed children -- reverse row order means a
+            // parent's maxima are complete exactly when the parent is visited.
+            for (U32 row = 0U; row < count; ++row) {
+                accum[row] = 0.F;
+                open_m[row] = 0.F;
+            }
+            for (U32 i = count; i-- > 0U;) {
+                const U32 row = i;
+                float mn;
+                float mx;
+                if (content_w != nullptr && content_w[row].min_w >= 0.F) {
+                    // Host-measured content wins (it covers text/inline content
+                    // the tree cannot see).
+                    mn = content_w[row].min_w;
+                    mx = content_w[row].max_w > mn ? content_w[row].max_w : mn;
+                } else if (box[row].width_mode == kSizePx) {
+                    // A definite width IS the intrinsic size (CSS Sizing 3
+                    // section 5.2): resolve in the box-sizing domain, back to
+                    // content.
+                    if (mode[row].box_sizing == kBoxSizingBorderBox) {
+                        mn = clampBoxExtent(box[row].width, box[row].min_w, box[row].max_w) -
+                             pad[row].left - pad[row].right - bor_l(row) - bor_r(row);
+                        if (mn < 0.F) { mn = 0.F; }
+                    } else {
+                        mn = clampBoxExtent(box[row].width, box[row].min_w, box[row].max_w);
+                    }
+                    mx = mn;
+                } else {
+                    // auto / percent / min|max-content: derive from the in-flow
+                    // children (a percent is unresolvable bottom-up -> auto).
+                    mn = accum[row];
+                    mx = open_m[row];
+                }
+                eff_top[row] = mn;
+                eff_bot[row] = mx;
+                const U32 parent = parents[row];
+                if (parent != kNoRow) {
+                    const bool contributes = mode[row].position != kPositionAbsolute &&
+                                             mode[row].position != kPositionFixed &&
+                                             mode[row].display != kDisplayInline &&
+                                             mode[row].display != kDisplayInlineBlock;
+                    if (contributes) {
+                        // Margin-box contribution to the parent's content maxima.
+                        const float outer = mn + pad[row].left + pad[row].right +
+                                            bor_l(row) + bor_r(row) +
+                                            mar[row].left + mar[row].right;
+                        if (outer > accum[parent]) { accum[parent] = outer; }
+                        const float outer_max = outer - mn + mx;
+                        if (outer_max > open_m[parent]) { open_m[parent] = outer_max; }
+                    }
                 }
             }
 
@@ -233,15 +319,47 @@ struct LayoutSystem {
                 const bool has_right = (off[row].edge_flags & kEdgeRight) != 0U;
 
                 // Border-box width. px/percent set the CONTENT (content-box) or
-                // the border box (border-box) directly; fill/stretch resolve the
-                // border box from the containing block, with min/max clamped in
-                // the property's domain.
+                // the border box (border-box) directly; the intrinsic keywords
+                // and shrink-to-fit ALWAYS size the content box (box-sizing
+                // does not apply to keyword sizes, CSS Box 3 section 11), so
+                // the border box grows by padding + border; fill/stretch
+                // resolve the border box from the containing block. min/max
+                // clamp in the property's domain throughout.
+                const bool stretch = box[row].width_mode == kSizeAuto && out_of_flow &&
+                                     has_left && has_right;
+                const bool shrink_fit = box[row].width_mode == kSizeAuto && !stretch &&
+                                        (out_of_flow ||
+                                         mode[row].display == kDisplayInlineBlock);
                 float bb_w;
                 if (box[row].width_mode == kSizePx || box[row].width_mode == kSizePercent) {
                     const float spec = box[row].width_mode == kSizePx ? box[row].width
                                                                       : cont_w * box[row].width;
                     const float clamped = clampBoxExtent(spec, box[row].min_w, box[row].max_w);
                     bb_w = bb_sizing ? clamped : clamped + pad_lr + bor_lr;
+                } else if (box[row].width_mode == kSizeMinContent ||
+                           box[row].width_mode == kSizeMaxContent || shrink_fit) {
+                    float spec; // content domain
+                    if (box[row].width_mode == kSizeMinContent) {
+                        spec = eff_top[row];
+                    } else if (box[row].width_mode == kSizeMaxContent) {
+                        spec = eff_bot[row];
+                    } else {
+                        // Shrink-to-fit: min(max(min-content, available),
+                        // max-content), CSS 2.1 section 10.3.7/10.3.9.
+                        float avail = cont_w - mar[row].left - mar[row].right - pad_lr - bor_lr;
+                        if (out_of_flow) {
+                            if (has_left)  { avail -= off[row].left; }
+                            if (has_right) { avail -= off[row].right; }
+                        }
+                        if (avail < 0.F) { avail = 0.F; }
+                        spec = eff_top[row] > avail ? eff_top[row] : avail;
+                        if (spec > eff_bot[row]) { spec = eff_bot[row]; }
+                    }
+                    if (bb_sizing) {
+                        bb_w = clampBoxExtent(spec + pad_lr + bor_lr, box[row].min_w, box[row].max_w);
+                    } else {
+                        bb_w = clampBoxExtent(spec, box[row].min_w, box[row].max_w) + pad_lr + bor_lr;
+                    }
                 } else {
                     if (out_of_flow && has_left && has_right) {
                         bb_w = cont_w - off[row].left - off[row].right; // stretch (margin-box approx)
@@ -364,6 +482,23 @@ struct LayoutSystem {
                             c += open_m[row]; // bordered/padded empty box: the folded chain stays inside
                         }
                         content = c;
+                    }
+                    // aspect-ratio: transfer the definite width into a
+                    // PREFERRED auto height -- taller content still wins (CSS
+                    // Box Sizing 4 section 5.3). box-sizing:border-box applies
+                    // the ratio to the border box.
+                    if (aspect != nullptr && aspect[row] > 0.F) {
+                        float preferred;
+                        if (bb_sizing) {
+                            preferred = bb_w / aspect[row] - extras;
+                            if (preferred < 0.F) { preferred = 0.F; }
+                        } else {
+                            float cw = bb_w - pad[row].left - pad[row].right -
+                                       bor_l(row) - bor_r(row);
+                            if (cw < 0.F) { cw = 0.F; }
+                            preferred = cw / aspect[row];
+                        }
+                        if (preferred > content) { content = preferred; }
                     }
                     if (bb_sizing) {
                         const float bb = clampBoxExtent(content + extras, box[row].min_h, box[row].max_h);

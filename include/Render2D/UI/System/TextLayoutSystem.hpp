@@ -45,12 +45,17 @@ struct TextLine {
 
 // Summary of a layout run: the measurement block layout needs, plus the
 // first-baseline offset used for inline baseline alignment.
+// min_content_width is the longest UNBREAKABLE segment (word, or single CJK
+// codepoint; under NoWrap/Pre the longest line) -- the min-content intrinsic
+// width LayoutSystem's decision-#31 pass 0 consumes. The max-content width is
+// max_line_width of a no-wrap (available_width <= 0) measuring pass.
 struct TextMetrics {
     U32   line_count;
     float max_line_width;
-    float content_height; // line_count * line_height
-    float line_height;    // resolved
-    float ascent;         // top of the box -> first baseline
+    float content_height;     // line_count * line_height
+    float line_height;        // resolved
+    float ascent;             // top of the box -> first baseline
+    float min_content_width;  // longest unbreakable segment
 };
 
 template<class Provider, class Dim>
@@ -90,7 +95,8 @@ struct TextLayoutSystem {
             const float ascent = metrics_.ascent > 0.F ? metrics_.ascent : 0.8F * style_.pixel_size;
 
             out_metrics_ = {.line_count = 0U, .max_line_width = 0.F,
-                            .content_height = 0.F, .line_height = line_height, .ascent = ascent};
+                            .content_height = 0.F, .line_height = line_height, .ascent = ascent,
+                            .min_content_width = 0.F};
             if (size == 0U) {
                 return {.code = SystemStatusCode::Ok, .read_count = 0U, .write_count = 0U};
             }
@@ -102,6 +108,18 @@ struct TextLayoutSystem {
             U32 line_count = 0U;
             float max_width = 0.F;
             U32 line_start = 0U;
+            // Min-content tracking: the longest UNBREAKABLE segment. Break
+            // opportunities exist only under white_space:Normal (after a space
+            // run / after each CJK codepoint); NoWrap/Pre break only at '\n',
+            // so there a segment is a whole line. A word hard-broken at the
+            // box edge keeps accumulating across the lines it spans.
+            const bool break_anywhere = style_.white_space == kWhiteSpaceNormal;
+            float seg_width = 0.F;
+            float min_content = 0.F;
+            const auto close_seg = [&seg_width, &min_content]() noexcept {
+                if (seg_width > min_content) { min_content = seg_width; }
+                seg_width = 0.F;
+            };
             while (line_start < size) {
                 // Trim leading spaces of the line (Normal/NoWrap collapse).
                 if (!preserve) {
@@ -122,6 +140,10 @@ struct TextLayoutSystem {
                 U32 pend_emit = kNoBreak;  // line end if broken at the pending opportunity
                 U32 pend_resume = kNoBreak; // where the next line would start
                 float pend_width = 0.F;
+                float pend_seg = 0.F; // seg_width snapshot: codepoints past the
+                                      // opportunity are RE-WALKED on the next
+                                      // line, so a break there must roll the
+                                      // segment accumulator back
                 U32 line_end = size;
                 float line_width = 0.F;
                 bool hard_break = false;
@@ -129,6 +151,7 @@ struct TextLayoutSystem {
                     const U32 cp_start = i;
                     const U32 cp = decodeUtf8(text, size, i); // advances i past cp
                     if (cp == '\n') {
+                        close_seg();
                         line_end = cp_start;
                         line_width = content_width;
                         i = cp_start + 1U; // consume the newline for the next line
@@ -141,6 +164,7 @@ struct TextLayoutSystem {
                             line_end = pend_emit;
                             line_width = pend_width;
                             i = pend_resume;
+                            seg_width = pend_seg; // the re-walked piece uncounts
                         } else if (cp_start > line_start) {
                             // no break opportunity: hard-break before this codepoint
                             line_end = cp_start;
@@ -148,7 +172,9 @@ struct TextLayoutSystem {
                             i = cp_start;
                         } else {
                             // a single codepoint wider than the box: emit it alone
-                            // (must make progress)
+                            // (must make progress); it IS consumed here
+                            seg_width += w;
+                            if (break_anywhere && cp >= 0x2E80U) { close_seg(); }
                             line_end = i;
                             line_width = w;
                         }
@@ -157,6 +183,7 @@ struct TextLayoutSystem {
                     }
                     width += w;
                     if (cp == kSpace) {
+                        if (break_anywhere) { close_seg(); } else { seg_width += w; }
                         // Break opportunity after a space run: the emitted line
                         // ends BEFORE the run (spaces trimmed); the next line
                         // resumes after it. pend_resume == cp_start means the
@@ -167,13 +194,17 @@ struct TextLayoutSystem {
                         }
                         pend_resume = i;
                         pend_width = content_width;
+                        pend_seg = seg_width;
                     } else {
                         content_width = width;
+                        seg_width += w;
+                        if (break_anywhere && cp >= 0x2E80U) { close_seg(); }
                         if (cp >= 0x2E80U) {
                             // CJK: per-character break opportunity
                             pend_emit = i;
                             pend_resume = i;
                             pend_width = width;
+                            pend_seg = seg_width;
                         }
                     }
                 }
@@ -203,9 +234,11 @@ struct TextLayoutSystem {
                 line_start = i;
             }
 
+            close_seg(); // the final segment has no trailing break opportunity
             out_metrics_.line_count = line_count;
             out_metrics_.max_line_width = max_width;
             out_metrics_.content_height = static_cast<float>(line_count) * line_height;
+            out_metrics_.min_content_width = min_content;
             return {.code = SystemStatusCode::Ok, .read_count = size, .write_count = line_count};
         }
     }

@@ -6,6 +6,39 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — intrinsic sizing: min/max-content, shrink-to-fit, aspect-ratio (2026-12-21)
+
+- **`width: min-content / max-content`, shrink-to-fit, and `aspect-ratio`
+  land in block layout.** New `kSizeMinContent` / `kSizeMaxContent` width
+  modes plus a shared `IntrinsicSize` POD and a `content_widths_` span
+  (empty = disabled; `min_w < 0` = derive from the in-flow children) let a
+  host feed measured intrinsic content widths -- from
+  `TextMetrics.min_content_width` and a no-wrap measuring pass's
+  `max_line_width`, or from InlineLayoutSystem. LayoutSystem gains a
+  bottom-up pass 0 computing every row's min/max-content content width
+  (a definite px width IS the intrinsic size, CSS Sizing 3 section 5.2;
+  auto/percent/keyword rows derive from in-flow children's margin boxes;
+  out-of-flow and inline-level rows do not contribute) while REUSING the
+  pass-B effective-margin scratch slots, so scratch stays 6n floats with
+  zero allocation. Per CSS Basic Box Model 3 section 11 the intrinsic
+  keywords are NOT influenced by box-sizing -- they always size the
+  content box, with min/max still clamping in the property's domain.
+  Out-of-flow auto width (unless stretched between both edges) and
+  inline-block auto width correct from fill-the-containing-block to
+  shrink-to-fit: `min(max(min-content, available), max-content)` with the
+  available width in the content domain (CSS 2.1 section 10.3.7/10.3.9) --
+  an empty absolute/inline-block box is now 0 wide, as in CSS. A new
+  `aspect_ratios_` span (empty = disabled; entry <= 0 = unset) transfers a
+  definite width into a PREFERRED auto height -- taller content still
+  wins, and box-sizing:border-box applies the ratio to the border box
+  (CSS Box Sizing 4 section 5.3). `TextLayoutSystem` reports
+  `TextMetrics.min_content_width` (longest unbreakable segment: words and
+  single CJK codepoints under white_space:Normal, whole lines under
+  NoWrap/Pre), with a pending-break snapshot that rolls the segment
+  accumulator back when a wrapped line re-walks codepoints past the break
+  opportunity. All nine `LayoutSystem::run` call sites updated. Test
+  `render2d.ui.intrinsic_sizing`; design decision #31.
+
 ### Added — block-flow correctness: borders, box-sizing, margin collapsing (2026-12-21)
 
 - **Border widths are real layout inputs, `box-sizing` is honored, and

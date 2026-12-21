@@ -165,6 +165,8 @@ int main(int argc, char** argv)
         std::span<const UI::LayoutMode<Provider, Dim>>(page_modes),
         std::span<const UI::Offset<Provider, Dim>>(page_offsets),
         std::span<const float>{},
+        std::span<const UI::IntrinsicSize>{},
+        std::span<const float>{},
         {.world_x = 0.F, .world_y = 0.F, .width = static_cast<float>(kPageW), .height = static_cast<float>(kPageH)},
         std::span<CoreTransform>(page_xf), std::span<CoreBounds>(page_bounds),
         std::span<float>(page_scratch));

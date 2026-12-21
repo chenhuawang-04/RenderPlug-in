@@ -113,6 +113,8 @@ Render2D::SystemResult flow(const std::array<U32, N>& parents_,
                        std::span<const LayoutMode<Provider, Dim>>(modes_),
                        std::span<const Offset<Provider, Dim>>(offsets),
                        std::span<const float>{},
+                       std::span<const UI::IntrinsicSize>{},
+                       std::span<const float>{},
                        viewport_,
                        std::span<CoreTransform>(xf_),
                        std::span<CoreBounds>(bounds_),
@@ -329,7 +331,7 @@ int main()
             std::span<const Padding<Provider, Dim>>(pads), std::span<const Margin<Provider, Dim>>(margins),
             std::span<const Border<Provider, Dim>>(short_borders),
             std::span<const LayoutMode<Provider, Dim>>(modes), std::span<const Offset<Provider, Dim>>(offsets),
-            std::span<const float>{}, vp, std::span<CoreTransform>(xf), std::span<CoreBounds>(bounds),
+            std::span<const float>{}, std::span<const UI::IntrinsicSize>{}, std::span<const float>{}, vp, std::span<CoreTransform>(xf), std::span<CoreBounds>(bounds),
             std::span<float>(scratch));
         R2D_TEST_CHECK_EQ(ctx, bad_borders.code, Render2D::SystemStatusCode::InvalidInput);
 
@@ -339,7 +341,7 @@ int main()
             std::span<const Padding<Provider, Dim>>(pads), std::span<const Margin<Provider, Dim>>(margins),
             std::span<const Border<Provider, Dim>>(borders),
             std::span<const LayoutMode<Provider, Dim>>(modes), std::span<const Offset<Provider, Dim>>(offsets),
-            std::span<const float>{}, vp, std::span<CoreTransform>(xf), std::span<CoreBounds>(bounds),
+            std::span<const float>{}, std::span<const UI::IntrinsicSize>{}, std::span<const float>{}, vp, std::span<CoreTransform>(xf), std::span<CoreBounds>(bounds),
             std::span<float>(short_scratch));
         R2D_TEST_CHECK_EQ(ctx, bad_scratch.code, Render2D::SystemStatusCode::InvalidInput);
     }

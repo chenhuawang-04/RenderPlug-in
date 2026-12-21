@@ -231,6 +231,8 @@ int main()
         std::span<const LayoutMode>(modes),
         std::span<const Offset>(offsets),
         std::span<const float>{},
+        std::span<const Render2D::UI::IntrinsicSize>{},
+        std::span<const float>{},
         viewport,
         std::span<CoreTransform>(xf),
         std::span<CoreLocalBounds>(local_bounds),

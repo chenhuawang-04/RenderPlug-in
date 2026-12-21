@@ -14,9 +14,22 @@
 namespace Render2D::UI {
 
 // BoxSize.*_mode values.
-inline constexpr U32 kSizeAuto    = 0U; // width: fill parent content; height: fit children
-inline constexpr U32 kSizePx      = 1U; // use the explicit pixel value
-inline constexpr U32 kSizePercent = 2U; // width/height hold a 0..1 fraction of the parent's content box
+inline constexpr U32 kSizeAuto       = 0U; // width: fill parent content; height: fit children
+inline constexpr U32 kSizePx         = 1U; // use the explicit pixel value
+inline constexpr U32 kSizePercent    = 2U; // width/height hold a 0..1 fraction of the parent's content box
+inline constexpr U32 kSizeMinContent = 3U; // width: largest unbreakable piece (decision #31)
+inline constexpr U32 kSizeMaxContent = 4U; // width: the content's preferred (no-wrap) size
+
+// Intrinsic (content-box) widths a host measured for one row -- e.g. from
+// TextLayoutSystem's TextMetrics (min_content_width, and max_line_width of a
+// no-wrap measuring pass) or InlineLayoutSystem. Shared POD, NOT a component
+// (the GridTrack pattern): handed to LayoutSystem as a span parallel to the
+// rows. A negative min_w means "no host measurement for this row -- derive it
+// from the in-flow children".
+struct IntrinsicSize {
+    float min_w;
+    float max_w;
+};
 
 // Applies CSS min/max clamping to a resolved extent. A min/max of 0 (or
 // negative) means "unset". When both are set and min > max, max wins

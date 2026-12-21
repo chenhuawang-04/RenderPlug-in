@@ -368,6 +368,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_block_flow PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.block_flow COMMAND render2d_ui_block_flow)
 
+    # Intrinsic sizing (decision #31): min/max-content keywords, shrink-to-fit,
+    # aspect-ratio, TextMetrics.min_content_width. Lean (pure POD spans).
+    add_executable(render2d_ui_intrinsic_sizing tests/intrinsic_sizing_test.cpp)
+    target_link_libraries(render2d_ui_intrinsic_sizing PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_intrinsic_sizing PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_intrinsic_sizing PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.intrinsic_sizing COMMAND render2d_ui_intrinsic_sizing)
+
     # --- end-to-end: the whole pipeline on one real tree ---
     add_executable(render2d_ui_integration tests/integration_test.cpp)
     target_link_libraries(render2d_ui_integration PRIVATE render2d_ui)

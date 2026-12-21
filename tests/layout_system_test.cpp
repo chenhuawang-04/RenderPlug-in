@@ -81,6 +81,8 @@ int main()
         std::span<const Render2D::UI::LayoutMode<Provider, Dim>>(modes),
         std::span<const Render2D::UI::Offset<Provider, Dim>>(offsets),
         std::span<const float>{},
+        std::span<const Render2D::UI::IntrinsicSize>{},
+        std::span<const float>{},
         viewport,
         std::span<CoreTransform>(xf),
         std::span<CoreBounds>(bounds),
