@@ -595,6 +595,12 @@ if(RENDER2D_UI_BUILD_TESTS)
         target_include_directories(render2d_ui_ecs_integration PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
         target_compile_options(render2d_ui_ecs_integration PRIVATE ${_r2d_ui_warn})
         add_test(NAME render2d.ui.ecs_integration COMMAND render2d_ui_ecs_integration)
+
+        add_executable(render2d_ui_unified_core_render tests/ui_unified_core_render_test.cpp)
+        target_link_libraries(render2d_ui_unified_core_render PRIVATE render2d_ui_vulkan_support)
+        target_include_directories(render2d_ui_unified_core_render PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+        target_compile_options(render2d_ui_unified_core_render PRIVATE ${_r2d_ui_warn})
+        add_test(NAME render2d.ui.unified_core_render COMMAND render2d_ui_unified_core_render)
     endif()
 
     # --- FreeType + HarfBuzz + SheenBidi font shaping runtime (decision #40) --

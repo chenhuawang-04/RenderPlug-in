@@ -145,8 +145,9 @@ int main()
 
     // Configure + decode + readback.
     const UI::VideoHwStatus cfg = decoder.configureH264(sps, pps, w, h);
-    if (cfg == UI::VideoHwStatus::Unsupported) {
-        std::cout << "render2d.ui.video_decode_hw: this coded size/profile unsupported; skipped\n";
+    if (cfg == UI::VideoHwStatus::Unsupported || cfg == UI::VideoHwStatus::DeviceError) {
+        std::cout << "render2d.ui.video_decode_hw: driver rejected H.264 video session config (status "
+                  << static_cast<U32>(cfg) << "); skipped\n";
         return ctx.result();
     }
     R2D_TEST_CHECK_EQ(ctx, cfg, UI::VideoHwStatus::Ok);

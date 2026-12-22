@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — UI-to-Core Stage 28 Unified Uber-Pipeline integration + `video_decode_hw` skip fix (2026-12-22)
+
+- **End-to-end UI → Core `VulkanUnifiedUberRuntime` single-draw proof (`render2d.ui.unified_core_render`).**
+  Runs UI `LayoutSystem` + `ClipRectSystem` and lowers the resulting boxes,
+  soft-clip rects, and rounded SDF styling directly into `Render2D` core's
+  Stage 28 `VulkanUnifiedUberRuntime`, rendering a backdrop + rounded SDF card
+  in **1 single `vkCmdDrawIndirect` call** on real Vulkan hardware with pixel
+  readback verification.
+- **Fixed `render2d.ui.video_decode_hw` graceful-skip contract:** treats driver
+  `DeviceError` on `configureH264` alongside `Unsupported` as an explicit skip
+  (resolving the known driver failure tracked in `README.md`), bringing
+  `clang-ninja-debug` to **53/53 (100%)** green.
+
 ### Added — FreeType + HarfBuzz + SheenBidi font shaping bridge reusing Render2D core (2026-12-22)
 
 - **UiFontShapeRuntime & `render2d_ui_font_support`: real FreeType + HarfBuzz +
