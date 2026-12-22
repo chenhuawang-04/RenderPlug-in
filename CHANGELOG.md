@@ -6,6 +6,32 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — grid spec completion: column flow, dense, multi-span Auto, box model, subgrid seam (2026-12-22)
+
+- **GridLayoutSystem completion: column auto-flow with implicit columns,
+  dense back-packing, partially-explicit placement, multi-span Auto deficit
+  distribution, per-item box model, and the subgrid resolved-track seam.**
+  `Component/Grid.hpp` activates `kGridAutoFlowColumn` and adds
+  `kGridAutoFlowDense` (`GridContainer.flags` bit 0). Column flow holds
+  explicit rows fixed and appends implicit Auto columns as needed (symmetric
+  scratch upper bound `col_cap = template.column_count + count`,
+  `row_cap = template.row_count`). Dense back-packing resets the auto-flow
+  cursor to `(0, 0)` per auto item along either axis so smaller items fill
+  earlier holes. Pass 1b handles partially-explicit items (one definite axis,
+  the other `kGridAuto`) by scanning from 0 along the open axis. Pass 3c
+  distributes multi-span item deficits (`outer - spanned_with_gaps`) equally
+  across spanned Auto/implicit tracks in ascending span order (CSS Grid
+  §12.4-12.5 first cut). Four optional box-model spans (`paddings_`,
+  `margins_`, `borders_`, `layout_modes_`; empty = zero / content-box) bring
+  Grid in line with Flex decision #33 for content contribution and cell
+  alignment/stretch. Optional trailing `ResolvedTracks* out_resolved_`
+  reports final column/row counts (including implicit tracks) in
+  `scratch_column_sizes_` / `scratch_row_sizes_`, paired with zero-allocation
+  `sliceSubgridTracks()` to feed parent track slices directly into nested
+  child `GridTemplateView`s. Test `render2d.ui.grid_spec` (66 checks);
+  existing `grid_layout` and `grid_showcase` call sites updated with empty
+  optional spans and unchanged results; design decision #34.
+
 ### Added — flex spec details: box model, freeze-redistribute, align-content, baseline (2026-12-21)
 
 - **FlexLayoutSystem rewrite: the CSS box model, proper flexible-length

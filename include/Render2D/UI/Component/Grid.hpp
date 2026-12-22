@@ -16,10 +16,15 @@
 //   * repeat(N, pattern) expanded at intern time by Native/GridTemplateStore
 //     (named lines/areas stay upstream -- decision #7);
 //   * item placement by 0-based track index + span, or fully automatic
-//     (row-major auto-flow, no dense back-packing);
-//   * Auto track = max content size of its single-span items (content = the
-//     item's explicit px BoxSize; multi-span items do not contribute);
-//   * implicit rows for overflowing auto-placed items (sized Auto);
+//     (auto-flow row or column; optional dense back-packing via flags);
+//   * Auto track = max content of its items: single-span items contribute
+//     directly, multi-span items distribute their deficit (content minus the
+//     spanned sizes + gaps) equally into the spanned Auto tracks, processed
+//     by ascending span (CSS Grid §12.4-12.5 first cut);
+//   * implicit tracks for overflowing auto-placed items (sized Auto): rows
+//     for row flow, columns for column flow;
+//   * per-item box model (padding/border/margin/box-sizing) consumed in the
+//     content contribution and in cell alignment (decision #34);
 //   * per-axis alignment stretch/start/center/end (container default + per-item
 //     override), reusing the kAlign* constants from Flex.hpp.
 
@@ -39,7 +44,10 @@ inline constexpr U32 kGridAuto = 0xFFFFFFFFU;
 
 // GridContainer.auto_flow values.
 inline constexpr U32 kGridAutoFlowRow    = 0U; // fill each row left-to-right, then wrap
-inline constexpr U32 kGridAutoFlowColumn = 1U; // reserved (first cut: treated as Row)
+inline constexpr U32 kGridAutoFlowColumn = 1U; // fill each column top-to-bottom, then wrap
+
+// GridContainer.flags bits.
+inline constexpr U32 kGridAutoFlowDense = 1U << 0; // back-pack: each auto item rescans from the origin
 
 // One track of a grid template. Pure POD so the component header can share it
 // with the Native store AND the layout system without pulling Native into the

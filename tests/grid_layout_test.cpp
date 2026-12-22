@@ -84,6 +84,7 @@ struct Workspace {
                                std::span<const GridItem<Provider, Dim>> items_) noexcept
     {
         return Grid::run(container_, rect_, template_, boxes_, items_,
+                         {}, {}, {}, {},
                          std::span<U32>(placement), std::span<float>(column_sizes),
                          std::span<float>(row_sizes), std::span<U32>(occupancy),
                          std::span<CoreTransform>(transforms.data(), items_.size()),
@@ -273,6 +274,7 @@ int main()
             const auto r = Grid::run(container(), {.world_x = 0.F, .world_y = 0.F, .width = 10.F, .height = 10.F},
                                      view, std::span<const BoxSize<Provider, Dim>>(boxes),
                                      std::span<const GridItem<Provider, Dim>>(items),
+                                     {}, {}, {}, {},
                                      std::span<U32>(placement), std::span<float>(column_sizes),
                                      std::span<float>(row_sizes), std::span<U32>(occupancy),
                                      std::span<CoreTransform>(transforms), std::span<CoreBounds>(bounds));

@@ -274,6 +274,7 @@ int main(int argc, char** argv)
         grid_rect, view,
         std::span<const UI::BoxSize<Provider, Dim>>(card_boxes),
         std::span<const UI::GridItem<Provider, Dim>>(cards),
+        {}, {}, {}, {},
         std::span<U32>(placement), std::span<float>(column_sizes),
         std::span<float>(row_sizes), std::span<U32>(occupancy),
         std::span<CoreTransform>(card_xf), std::span<CoreBounds>(card_bounds));

@@ -384,6 +384,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_flex_spec PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.flex_spec COMMAND render2d_ui_flex_spec)
 
+    # grid spec completion (decision #34): column flow, dense back-packing,
+    # partial explicit placement, multi-span Auto deficit, box model, subgrid seam.
+    add_executable(render2d_ui_grid_spec tests/grid_spec_test.cpp)
+    target_link_libraries(render2d_ui_grid_spec PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_grid_spec PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_grid_spec PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.grid_spec COMMAND render2d_ui_grid_spec)
+
     # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
     # Lean (pure POD spans).
     add_executable(render2d_ui_sticky tests/sticky_test.cpp)
