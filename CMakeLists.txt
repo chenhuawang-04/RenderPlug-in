@@ -409,6 +409,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_text_shaping_layout PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.text_shaping_layout COMMAND render2d_ui_text_shaping_layout)
 
+    # float + clear + BFC (decision #37): left/right float placement & drop,
+    # clearance, BFC avoidance & containment, availableBandAt line-box seam.
+    add_executable(render2d_ui_float_bfc tests/float_bfc_test.cpp)
+    target_link_libraries(render2d_ui_float_bfc PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_float_bfc PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_float_bfc PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.float_bfc COMMAND render2d_ui_float_bfc)
+
     # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
     # Lean (pure POD spans).
     add_executable(render2d_ui_sticky tests/sticky_test.cpp)

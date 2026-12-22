@@ -6,6 +6,21 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — CSS float, clear, and BFC layout (2026-12-22)
+
+- **FloatStyle component & FloatLayoutSystem: CSS 2.1 §9.5 floats, clearance,
+  and BFC avoidance/containment.** Adds Strict-POD `FloatStyle` plus shared
+  non-component PODs `FloatExclusion` and `FloatBand` in `Component/Float.hpp`,
+  and pure-span, zero-allocation `System/FloatLayoutSystem.hpp` (umbrella-visible).
+  Places left/right floats honoring rule-5 top monotonicity and dropping past
+  blocking floats when the band is too narrow; applies `clear: left/right/both`
+  to both in-flow blocks and subsequent floats; makes BFC-establishing children
+  (`kBfcRoot`, `overflow != visible`, `display:inline-block`) shrink auto width
+  beside floats or drop definite widths below them; supports BFC container
+  float containment (`establishes_bfc`, CSS 2.1 §10.6.7); and exposes
+  `availableBandAt()` for line-box consumers. Test `render2d.ui.float_bfc`
+  (44 checks); design decision #37.
+
 ### Added — UAX #14 line breaking, word-break, hyphens, ellipsis, kerning & shaping/font-match seams (2026-12-22)
 
 - **AdvancedTextLayoutSystem & FontMatchSystem: UAX #14 line breaking,
