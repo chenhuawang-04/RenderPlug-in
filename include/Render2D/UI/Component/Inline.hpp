@@ -47,4 +47,89 @@ struct InlineBox {
     U32   vertical_align; // kVerticalAlign*
 };
 
+// --- Full Inline Formatting Context (IFC, decision #35) ---------------------
+// Shared POD seam between host inline-tree flatteners and IfcLayoutSystem:
+// mixes fragmentable UTF-8 text runs, atomic inline boxes (icons / inline-block
+// subtrees), and non-replaced inline boxes (<span> with padding/border/margin)
+// in one line-breaking pass with the CSS 2.1 §10.8.1 strut line-height model.
+
+// IfcItem.kind values.
+inline constexpr U32 kIfcItemText        = 0U; // UTF-8 byte slice, fragments across lines
+inline constexpr U32 kIfcItemAtomic      = 1U; // unbreakable inline-level box (icon / inline-block)
+inline constexpr U32 kIfcItemInlineStart = 2U; // opens a non-replaced inline box (e.g. <span>)
+inline constexpr U32 kIfcItemInlineEnd   = 3U; // closes the innermost open inline box
+
+// IfcFragment.kind values.
+inline constexpr U32 kIfcFragText      = 0U; // one line-slice of a text item
+inline constexpr U32 kIfcFragAtomic    = 1U; // placed border box of an atomic item
+inline constexpr U32 kIfcFragInlineBox = 2U; // one line-fragment of an inline box's border box
+
+// Maximum nested kIfcItemInlineStart depth (fixed stack, zero allocation).
+inline constexpr U32 kIfcMaxInlineDepth = 16U;
+
+struct IfcItem {
+    U32   kind;           // kIfcItem*
+    U32   source_id;      // caller entity/row id forwarded to emitted fragments
+    U32   byte_offset;    // kIfcItemText: start byte offset in utf8 buffer
+    U32   byte_count;     // kIfcItemText: byte length in utf8 buffer
+    U32   style_index;    // kIfcItemText / kIfcItemInlineStart: index into styles_
+    U32   font_index;     // kIfcItemText / kIfcItemInlineStart: index into fonts_
+    float width;          // kIfcItemAtomic: border-box width (px)
+    float height;         // kIfcItemAtomic: border-box height (px)
+    float ascent;         // kIfcItemAtomic: baseline below border-box top (px)
+    U32   vertical_align; // kVerticalAlign*
+    float margin_left;    // kIfcItemAtomic / kIfcItemInlineStart
+    float margin_right;   // kIfcItemAtomic / kIfcItemInlineStart (applied on InlineEnd)
+    float margin_top;     // kIfcItemAtomic
+    float margin_bottom;  // kIfcItemAtomic
+    float padding_left;   // kIfcItemInlineStart
+    float padding_right;  // kIfcItemInlineStart (applied on InlineEnd)
+    float padding_top;    // kIfcItemInlineStart (visual box extent; does not grow line height)
+    float padding_bottom; // kIfcItemInlineStart (visual box extent; does not grow line height)
+    float border_left;    // kIfcItemInlineStart
+    float border_right;   // kIfcItemInlineStart (applied on InlineEnd)
+    float border_top;     // kIfcItemInlineStart (visual box extent; does not grow line height)
+    float border_bottom;  // kIfcItemInlineStart (visual box extent; does not grow line height)
+};
+
+struct IfcContainer {
+    float world_x, world_y;
+    float width;
+    float strut_line_height; // CSS 2.1 §10.8.1 strut height (0 = no strut)
+    float strut_ascent;      // strut baseline below strut top (<= 0 -> 0.8 * strut_line_height)
+    U32   text_align;        // kTextAlign* (from Typography.hpp)
+};
+
+struct IfcFragment {
+    U32   kind;        // kIfcFrag*
+    U32   item_index;  // index into input items_
+    U32   source_id;   // copied from items_[item_index].source_id
+    U32   line_index;  // 0-based index in out_lines_
+    U32   byte_offset; // kIfcFragText: byte offset in utf8 buffer
+    U32   byte_count;  // kIfcFragText: byte length in utf8 buffer
+    float x;           // world x of fragment border box
+    float y;           // world y of fragment border box
+    float width;       // fragment border-box width (px)
+    float height;      // fragment border-box height (px)
+    float ascent;      // baseline distance below fragment top (px)
+};
+
+struct IfcLineBox {
+    U32   first_fragment; // start index in out_fragments_
+    U32   fragment_count; // fragments belonging to this line
+    float x;              // line content start (world x, after text-align)
+    float y;              // line box top (world y)
+    float width;          // trimmed content width of the line
+    float height;         // resolved line height (incl. strut + vertical-align)
+    float baseline;       // baseline offset below line box top (px)
+};
+
+struct IfcMetrics {
+    U32   line_count;
+    U32   fragment_count;
+    float max_line_width;
+    float content_height;
+    float first_baseline; // distance from container top to first line's baseline
+};
+
 } // namespace Render2D::UI

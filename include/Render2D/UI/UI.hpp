@@ -35,6 +35,7 @@
 #include "Render2D/UI/System/FlexLayoutSystem.hpp"
 #include "Render2D/UI/System/GridLayoutSystem.hpp"
 #include "Render2D/UI/System/HitTestSystem.hpp"
+#include "Render2D/UI/System/IfcLayoutSystem.hpp"
 #include "Render2D/UI/System/InlineLayoutSystem.hpp"
 #include "Render2D/UI/System/ImageBindSystem.hpp"
 #include "Render2D/UI/System/LayoutSystem.hpp"

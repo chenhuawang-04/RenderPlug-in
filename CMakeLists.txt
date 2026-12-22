@@ -392,6 +392,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_grid_spec PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.grid_spec COMMAND render2d_ui_grid_spec)
 
+    # full inline formatting context (decision #35): text fragmentation around
+    # atomic boxes, sliced inline boxes (padding/border/margin), strut model.
+    add_executable(render2d_ui_ifc_layout tests/ifc_layout_test.cpp)
+    target_link_libraries(render2d_ui_ifc_layout PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_ifc_layout PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_ifc_layout PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.ifc_layout COMMAND render2d_ui_ifc_layout)
+
     # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
     # Lean (pure POD spans).
     add_executable(render2d_ui_sticky tests/sticky_test.cpp)

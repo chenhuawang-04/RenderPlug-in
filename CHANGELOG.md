@@ -6,6 +6,26 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — full Inline Formatting Context (IFC): cross-item fragmentation, inline box decoration, strut model (2026-12-22)
+
+- **IfcLayoutSystem: full CSS Inline Formatting Context over mixed text,
+  atomic boxes, and non-replaced inline boxes.** Preserves existing atomic-only
+  `InlineLayoutSystem` unchanged and adds `System/IfcLayoutSystem.hpp` (pure
+  spans, zero allocation, umbrella-visible) plus shared POD types (`IfcItem`,
+  `IfcContainer`, `IfcFragment`, `IfcLineBox`, `IfcMetrics`) in
+  `Component/Inline.hpp`. A single flat inline stream mixes UTF-8 text slices,
+  atomic boxes (icons / inline-block subtrees with 4-side margins), and
+  nested non-replaced inline boxes (`kIfcItemInlineStart`/`End`, up to 16
+  levels). Text runs fragment seamlessly around atomic and inline boxes,
+  coalescing contiguous chunks on the same line and trimming hangable trailing
+  spaces on wrap. Inline boxes implement CSS `box-decoration-break: slice`
+  (left margin/border/padding on first fragment only, right edges on last
+  fragment only, deferred opening so a wrap before first content leaves no
+  empty stub, vertical padding/border sizing the visual fragment without
+  growing line height per CSS 2.1 §10.6.1). Line boxes follow the CSS 2.1
+  §10.8.1 strut model with text half-leading and baseline/top/middle/bottom
+  alignment. Test `render2d.ui.ifc_layout` (79 checks); design decision #35.
+
 ### Added — grid spec completion: column flow, dense, multi-span Auto, box model, subgrid seam (2026-12-22)
 
 - **GridLayoutSystem completion: column auto-flow with implicit columns,
