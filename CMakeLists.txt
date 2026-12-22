@@ -425,6 +425,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_table_multicol_writing PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.table_multicol_writing COMMAND render2d_ui_table_multicol_writing)
 
+    # scroll engineering & incremental layout (decision #39): scrollbar widget
+    # geometry, scroll-snap, smooth scroll, virtualized scroll, dirty relayout.
+    add_executable(render2d_ui_scroll_engineering tests/scroll_engineering_test.cpp)
+    target_link_libraries(render2d_ui_scroll_engineering PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_scroll_engineering PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_scroll_engineering PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.scroll_engineering COMMAND render2d_ui_scroll_engineering)
+
     # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
     # Lean (pure POD spans).
     add_executable(render2d_ui_sticky tests/sticky_test.cpp)

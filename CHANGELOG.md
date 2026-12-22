@@ -6,6 +6,27 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — scroll engineering & incremental layout: scrollbar, scroll-snap, smooth scroll, virtualization, dirty relayout (2026-12-22)
+
+- **ScrollbarSystem, ScrollSnapSystem, SmoothScrollSystem, VirtualScrollSystem,
+  and IncrementalLayoutSystem.** Extends `Component/Clip.hpp` with registered
+  Strict-POD components (`ScrollbarStyle`, `SmoothScrollState`,
+  `ScrollSnapConfig`, `LayoutDirty`) and shared PODs (`ScrollbarMetrics`,
+  `ScrollSnapItem`, `VirtualWindow`, `LayoutCacheEntry`), and adds pure-span,
+  zero-allocation systems in `System/ScrollEngineeringSystem.hpp`
+  (umbrella-visible). `ScrollbarSystem` computes vertical/horizontal track and
+  thumb geometry (`min_thumb_length`, `auto_hide`) plus inverse drag delta
+  mapping; `ScrollSnapSystem` resolves CSS Scroll Snap Level 1 mandatory and
+  proximity targets (`start`/`center`/`end` + `scroll-padding`);
+  `SmoothScrollSystem` advances `ScrollOffset` with critically-damped spring
+  or exponential smoothing and settles with zero drift; `VirtualScrollSystem`
+  computes visible windows + overscan in O(1) for uniform lists and O(log N)
+  over prefix sums for variable-height lists; `IncrementalLayoutSystem` runs
+  hash/constraint change detection, bottom-up `kDirtySubtree` propagation,
+  selective top-down `kDirtyRelayout` skipping clean branches, and commit with
+  generation bumps. Test `render2d.ui.scroll_engineering` (62 checks); design
+  decision #39.
+
 ### Added — CSS table, multi-column, and writing-mode layout systems (2026-12-22)
 
 - **TableLayoutSystem, MultiColLayoutSystem, and WritingModeSystem.**
