@@ -6,6 +6,23 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — CSS table, multi-column, and writing-mode layout systems (2026-12-22)
+
+- **TableLayoutSystem, MultiColLayoutSystem, and WritingModeSystem.**
+  Adds registered Strict-POD components (`TableContainer`, `TableCell`,
+  `MultiColContainer`, `WritingModeStyle`) plus shared PODs (`TableResolved`,
+  `MultiColResolved`, `LogicalRect`) in `Component/TableMultiCol.hpp`, and
+  pure-span, zero-allocation systems in `System/TableMultiColSystem.hpp`
+  (umbrella-visible). `TableLayoutSystem` implements CSS 2.1 §17.5.2 fixed
+  and automatic column-width algorithms, ascending-span `colspan`/`rowspan`
+  deficit distribution, and `border-separate` vs `border-collapse`.
+  `MultiColLayoutSystem` resolves CSS Multi-column count/width, balances
+  auto-height or fills fixed-height columns, and supports `column-span:all`.
+  `WritingModeSystem` maps logical `(inline/block)` rects into physical
+  `(x/y)` core `Transform`/`LocalBounds` across `horizontal-tb` (LTR/RTL),
+  `vertical-rl`, and `vertical-lr`. Test
+  `render2d.ui.table_multicol_writing` (57 checks); design decision #38.
+
 ### Added — CSS float, clear, and BFC layout (2026-12-22)
 
 - **FloatStyle component & FloatLayoutSystem: CSS 2.1 §9.5 floats, clearance,

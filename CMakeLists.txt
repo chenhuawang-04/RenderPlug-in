@@ -417,6 +417,14 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_float_bfc PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.float_bfc COMMAND render2d_ui_float_bfc)
 
+    # table, multi-column, writing-mode (decision #38): CSS table auto/fixed
+    # column sizing, multi-col balancing & column-span:all, vertical/RTL mapping.
+    add_executable(render2d_ui_table_multicol_writing tests/table_multicol_writing_test.cpp)
+    target_link_libraries(render2d_ui_table_multicol_writing PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_table_multicol_writing PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_table_multicol_writing PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.table_multicol_writing COMMAND render2d_ui_table_multicol_writing)
+
     # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
     # Lean (pure POD spans).
     add_executable(render2d_ui_sticky tests/sticky_test.cpp)
