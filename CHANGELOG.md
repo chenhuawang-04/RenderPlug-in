@@ -6,6 +6,26 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — FreeType + HarfBuzz + SheenBidi font shaping bridge reusing Render2D core (2026-12-22)
+
+- **UiFontShapeRuntime & `render2d_ui_font_support`: real FreeType + HarfBuzz +
+  SheenBidi shaping directly reusing Render2D core's `render2d_font_runtime_support`.**
+  Adds gated CMake option `RENDER2D_UI_BUILD_FONT_RUNTIME` (default ON; enables
+  core `RENDER2D_BUILD_FONT_RUNTIME` when the sibling core's font submodules
+  are checked out, gracefully staying OFF otherwise) and exposes the isolated
+  `render2d_ui_font_support` (`Render2D::UI::FontSupport`) interface target
+  without duplicating any font submodule in `ui/` and without touching the lean
+  `render2d_ui` target or `UI.hpp`. `Native/UiFontShapeRuntime.hpp` composes
+  core `Render2D::FontShapeRuntime`, `BidiItemizeRuntime`, and
+  `Utf8DecodeSystem` (scratch backed by `Render2D::McVector`) to: (1) load real
+  TTF/OTF fonts and populate `FontMetricsView` for `TextLayoutSystem` /
+  `IfcLayoutSystem`, (2) shape UTF-8 runs via SheenBidi + HarfBuzz into UI
+  `ShapedGlyph` streams with UTF-8 byte-offset clusters for
+  `AdvancedTextLayoutSystem::layoutShaped`, (3) perform multi-font fallback
+  shaping via `FontMatchSystem`, and (4) expose core FreeType `rasterizeGlyph`
+  directly. Test `render2d.ui.font_shape_runtime` (43 checks, exercised against
+  real system TTF faces with graceful skip if none present); design decision #40.
+
 ### Added — scroll engineering & incremental layout: scrollbar, scroll-snap, smooth scroll, virtualization, dirty relayout (2026-12-22)
 
 - **ScrollbarSystem, ScrollSnapSystem, SmoothScrollSystem, VirtualScrollSystem,

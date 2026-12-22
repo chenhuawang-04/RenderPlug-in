@@ -123,16 +123,26 @@ endif()
 # test that links it -- ever sees Vulkan, the same isolation the single libpng TU
 # gets. Set OFF for a Vulkan-free configure.
 option(RENDER2D_UI_BUILD_VULKAN_RUNTIME "Build the Vulkan image-upload runtime (UiImageUploadRuntime); pulls the core Vulkan + MemoryCenter graph" ON)
+option(RENDER2D_UI_BUILD_FONT_RUNTIME "Build the FreeType + HarfBuzz + SheenBidi font runtime bridge (UiFontShapeRuntime) reusing Render2D core's render2d_font_runtime_support" ON)
 if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
     if(NOT TARGET Render2D::Render2D)
-        # Consume the core by source. Force its optional, heavy sub-builds OFF: we
-        # need only the header-only Render2D::Render2D interface (+ MemoryCenter /
-        # fast_math / Vulkan). Leaving FONT_RUNTIME / PRESENT_HOST ON would demand
-        # the core's own freetype/harfbuzz/sheenbidi/sdl submodules be checked out,
-        # which we neither need nor initialize here.
+        # Consume the core by source. Reuse the core's font runtime (FreeType +
+        # HarfBuzz + SheenBidi) when RENDER2D_UI_BUILD_FONT_RUNTIME is ON and the
+        # core's submodules are checked out; keep tests/benchmarks/present OFF.
+        set(_r2d_ui_have_core_font_submodules OFF)
+        if(EXISTS "${_r2d_ui_default_core}/third_party/freetype/CMakeLists.txt"
+           AND EXISTS "${_r2d_ui_default_core}/third_party/harfbuzz/CMakeLists.txt"
+           AND EXISTS "${_r2d_ui_default_core}/third_party/sheenbidi/CMakeLists.txt")
+            set(_r2d_ui_have_core_font_submodules ON)
+        endif()
+
         set(RENDER2D_BUILD_TESTS OFF CACHE BOOL "" FORCE)
         set(RENDER2D_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
-        set(RENDER2D_BUILD_FONT_RUNTIME OFF CACHE BOOL "" FORCE)
+        if(RENDER2D_UI_BUILD_FONT_RUNTIME AND _r2d_ui_have_core_font_submodules)
+            set(RENDER2D_BUILD_FONT_RUNTIME ON CACHE BOOL "" FORCE)
+        else()
+            set(RENDER2D_BUILD_FONT_RUNTIME OFF CACHE BOOL "" FORCE)
+        endif()
         set(RENDER2D_BUILD_PRESENT_HOST OFF CACHE BOOL "" FORCE)
         set(RENDER2D_INSTALL OFF CACHE BOOL "" FORCE)
         set(RENDER2D_REQUIRE_VULKAN ON CACHE BOOL "" FORCE)
@@ -149,6 +159,18 @@ if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
     target_include_directories(render2d_ui_vulkan_support INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(render2d_ui_vulkan_support INTERFACE Render2D::Render2D)
+
+    # The UI's FreeType + HarfBuzz + SheenBidi face (decision #40). Reuses the
+    # core's render2d_font_runtime_support directly without duplicating any
+    # font submodule in ui/. Isolated from the lean render2d_ui and UI.hpp.
+    if(RENDER2D_UI_BUILD_FONT_RUNTIME AND TARGET render2d_font_runtime_support)
+        add_library(render2d_ui_font_support INTERFACE)
+        add_library(Render2D::UI::FontSupport ALIAS render2d_ui_font_support)
+        target_compile_features(render2d_ui_font_support INTERFACE cxx_std_23)
+        target_include_directories(render2d_ui_font_support INTERFACE
+            "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_link_libraries(render2d_ui_font_support INTERFACE render2d_font_runtime_support)
+    endif()
 endif()
 
 # Shared project warning level for all UI-owned C++ targets (tests + examples).
@@ -573,6 +595,17 @@ if(RENDER2D_UI_BUILD_TESTS)
         target_include_directories(render2d_ui_ecs_integration PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
         target_compile_options(render2d_ui_ecs_integration PRIVATE ${_r2d_ui_warn})
         add_test(NAME render2d.ui.ecs_integration COMMAND render2d_ui_ecs_integration)
+    endif()
+
+    # --- FreeType + HarfBuzz + SheenBidi font shaping runtime (decision #40) --
+    # Reuses Render2D core's render2d_font_runtime_support behind the isolated
+    # render2d_ui_font_support target. Graceful-skips if no system TTF is found.
+    if(TARGET render2d_ui_font_support)
+        add_executable(render2d_ui_font_shape_runtime tests/font_shape_runtime_test.cpp)
+        target_link_libraries(render2d_ui_font_shape_runtime PRIVATE render2d_ui_font_support)
+        target_include_directories(render2d_ui_font_shape_runtime PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+        target_compile_options(render2d_ui_font_shape_runtime PRIVATE ${_r2d_ui_warn})
+        add_test(NAME render2d.ui.font_shape_runtime COMMAND render2d_ui_font_shape_runtime)
     endif()
 endif()
 
