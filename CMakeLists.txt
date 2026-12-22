@@ -400,6 +400,15 @@ if(RENDER2D_UI_BUILD_TESTS)
     target_compile_options(render2d_ui_ifc_layout PRIVATE ${_r2d_ui_warn})
     add_test(NAME render2d.ui.ifc_layout COMMAND render2d_ui_ifc_layout)
 
+    # advanced text breaking & shaping seam (decision #36): UAX #14 kinsoku/glue,
+    # word-break, manual soft hyphens, ellipsis, kerning, shaped glyph wrapping,
+    # CSS Fonts 4 font matching & fallback chain.
+    add_executable(render2d_ui_text_shaping_layout tests/text_shaping_layout_test.cpp)
+    target_link_libraries(render2d_ui_text_shaping_layout PRIVATE render2d_ui)
+    target_include_directories(render2d_ui_text_shaping_layout PRIVATE "${RENDER2D_UI_CORE_TEST_DIR}")
+    target_compile_options(render2d_ui_text_shaping_layout PRIVATE ${_r2d_ui_warn})
+    add_test(NAME render2d.ui.text_shaping_layout COMMAND render2d_ui_text_shaping_layout)
+
     # position:sticky (decision #32): constraint shifts after ScrollShiftSystem.
     # Lean (pure POD spans).
     add_executable(render2d_ui_sticky tests/sticky_test.cpp)

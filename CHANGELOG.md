@@ -6,6 +6,29 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — UAX #14 line breaking, word-break, hyphens, ellipsis, kerning & shaping/font-match seams (2026-12-22)
+
+- **AdvancedTextLayoutSystem & FontMatchSystem: UAX #14 line breaking,
+  CSS `word-break` / `hyphens` / `text-overflow: ellipsis`, kerning pairs,
+  HarfBuzz-compatible shaped-glyph wrapping, and CSS Fonts 4 matching.**
+  Preserves existing `TextLayoutSystem` unchanged and adds shared POD types
+  (`KerningPair`, `ShapedGlyph`, `FontFaceDescriptor`, `TextLayoutOptions`,
+  `AdvancedTextLine`) to `Component/Typography.hpp` plus
+  `System/TextShapingLayoutSystem.hpp` (pure spans, zero allocation,
+  umbrella-visible, lean-clean). `canBreakBetween` enforces UAX #14 core
+  rules (LB12/12a NBSP/WJ glue, LB13 CJK/Latin line-start prohibition,
+  LB14 opening-punctuation line-end prohibition, LB21 hyphen break-after
+  with negative-number protection, CJK ID breaking), `kWordBreakNormal` /
+  `BreakAll` / `KeepAll`, and `kHyphensManual` (U+00AD soft hyphen).
+  `text-overflow: ellipsis` truncates overflowing `NoWrap` lines or the
+  final `max_lines` line (`kTextLineFlagEllipsized`). `layoutAdvanced`
+  applies `KerningPair` adjustments; `layoutShaped` wraps pre-shaped
+  `ShapedGlyph` runs strictly on cluster boundaries (preserving ligatures,
+  kerning, and per-glyph fallback `font_id`s). `FontMatchSystem` implements
+  CSS Fonts 4 §5.2 style/weight scoring and codepoint-range fallback-chain
+  lookup. Test `render2d.ui.text_shaping_layout` (98 checks); design
+  decision #36.
+
 ### Added — full Inline Formatting Context (IFC): cross-item fragmentation, inline box decoration, strut model (2026-12-22)
 
 - **IfcLayoutSystem: full CSS Inline Formatting Context over mixed text,
