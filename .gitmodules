@@ -6,3 +6,6 @@
 	path = third_party/libpng
 	url = https://github.com/pnggroup/libpng.git
 	shallow = true
+[submodule "third_party/Render"]
+	path = third_party/Render
+	url = https://github.com/chenhuawang-04/Render.git

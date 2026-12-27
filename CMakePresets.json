@@ -14,6 +14,7 @@
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "RENDER2D_UI_BUILD_TESTS": "ON",
         "RENDER2D_UI_BUILD_PNG_RUNTIME": "ON",
@@ -28,6 +29,7 @@
       "binaryDir": "${sourceDir}/build_lean",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "RENDER2D_UI_BUILD_TESTS": "ON",
         "RENDER2D_UI_BUILD_PNG_RUNTIME": "ON",

@@ -1,107 +1,70 @@
-# Render2D::UI -- a generic, header-only UI component library built on Render2D.
-#
-# Two consumption shapes (docs/UI_DESIGN.md §9):
-#   * LEAN (the default render2d_ui INTERFACE target): the Strict-POD components
-#     and pure systems need only the core's header-only types + fast_math, so
-#     this target consumes the Render2D headers + fast_math include directly,
-#     WITHOUT the core's Vulkan/MemoryCenter/ThreadCenter dependency graph.
-#   * VULKAN (RENDER2D_UI_BUILD_VULKAN_RUNTIME=ON): the GPU runtimes (image
-#     upload, SDF render, video decode/ycbcr, texture ring) pull the core's full
-#     graph by add_subdirectory'ing the sibling Render2D checkout and linking
-#     Render2D::Render2D, isolated behind render2d_ui_vulkan_support.
-#
-# This library owns NO ECS and NO lifecycle: tests drive the span-only systems
-# with flat row arrays, exactly the shape a host ECS (production) or the core's
-# tests/support MiniEcs produces (see tests/ecs_integration_test.cpp).
-
-# 3.28 matches the Render2D core: when RENDER2D_UI_BUILD_VULKAN_RUNTIME is ON this
-# add_subdirectory's the core, whose own cmake_minimum_required is 3.28.
 cmake_minimum_required(VERSION 3.28)
-project(Render2D_UI CXX)
+project(Render2D_UI VERSION 0.1.0 LANGUAGES CXX C)
 
 # clang-tidy consumption (-p build), same as the core.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # --- where to find the dependencies we consume as headers -------------------
-get_filename_component(_r2d_ui_default_core "${CMAKE_CURRENT_SOURCE_DIR}/../Render2D" ABSOLUTE)
-
-set(RENDER2D_UI_CORE_INCLUDE_DIR "${_r2d_ui_default_core}/include"
-    CACHE PATH "Path to the Render2D core include/ directory")
-set(RENDER2D_UI_CORE_TEST_DIR "${_r2d_ui_default_core}/tests"
-    CACHE PATH "Path to the Render2D tests/ directory (for support/TestHarness.hpp)")
-set(RENDER2D_UI_FAST_MATH_INCLUDE_DIR "E:/Project/MelosyneTest/Math/fast_math/include"
-    CACHE PATH "Path to the fast_math include/ directory")
+set(RENDER2D_UI_CORE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/Render"
+    CACHE PATH "Render source tree; defaults to the pinned Render submodule")
+set(RENDER2D_UI_CORE_TEST_DIR "${RENDER2D_UI_CORE_SOURCE_DIR}/tests"
+    CACHE PATH "Pinned Render test fixtures, used only by UI tests")
+option(RENDER2D_UI_BUILD_VULKAN_RUNTIME "Build the UI Vulkan runtime" ON)
+option(RENDER2D_UI_BUILD_FONT_RUNTIME "Build the UI font bridge using Render's font runtime" ON)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Render2DUIDependencies.cmake")
+render2d_ui_resolve_core()
 
 # --- the library ------------------------------------------------------------
 add_library(render2d_ui INTERFACE)
 add_library(Render2D::UI ALIAS render2d_ui)
 target_compile_features(render2d_ui INTERFACE cxx_std_23)
 target_include_directories(render2d_ui INTERFACE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${RENDER2D_UI_CORE_INCLUDE_DIR}"
-    "${RENDER2D_UI_FAST_MATH_INCLUDE_DIR}")
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_link_libraries(render2d_ui INTERFACE Render2D::Headers)
 
-# --- PNG decode runtime (libpng + zlib) -------------------------------------
-# The ONLY part of the UI lib that leaves the lean header-only world. libpng+zlib
-# are pinned git submodules under third_party/ (UI_DESIGN.md §9.1), built static
-# behind the internal render2d_ui_png_runtime_support target. libpng is included
-# by exactly ONE TU (src/Native/PngDecodeRuntime.cpp) and never from the umbrella
-# UI.hpp -- the same isolation the core gives FreeType/SDL.
-#
-# Dependency resolution mirrors the core's three tiers: (1) reuse a host-provided
-# zlib/png target if the enclosing project already defines one; else (2)
-# add_subdirectory the pinned submodule. (Tier 3 FetchContent is unnecessary -- the
-# submodule IS the pin.)
-option(RENDER2D_UI_BUILD_PNG_RUNTIME "Build the libpng+zlib PNG decode runtime (ImagePng)" ON)
+
+option(RENDER2D_UI_BUILD_PNG_RUNTIME "Build the PNG decode runtime" ON)
 if(RENDER2D_UI_BUILD_PNG_RUNTIME)
-    set(_r2d_ui_zlib_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib")
-    set(_r2d_ui_libpng_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libpng")
-
-    # zlib: tier 1 reuse, else tier 2 add_subdirectory -> zlibstatic.
-    if(NOT TARGET zlibstatic AND NOT TARGET ZLIB::ZLIB)
-        set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-        set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
-        add_subdirectory("${_r2d_ui_zlib_src}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/zlib" EXCLUDE_FROM_ALL)
-    endif()
-
-    # libpng does an unconditional find_package(ZLIB REQUIRED) and links ZLIB::ZLIB.
-    # Provide that target from our static zlib, and pre-seed the FindZLIB cache vars
-    # so the REQUIRED probe is satisfied by the submodule (never a system zlib).
-    if(NOT TARGET ZLIB::ZLIB)
-        add_library(ZLIB::ZLIB ALIAS zlibstatic)
-    endif()
-    set(ZLIB_INCLUDE_DIR "${_r2d_ui_zlib_src}" CACHE PATH "" FORCE)
-    set(ZLIB_LIBRARY zlibstatic CACHE STRING "" FORCE)
-
-    # libpng: static only, no shared/framework/tools/tests/install. Force the
-    # shipped prebuilt pnglibconf.h (PNG_LIBCONF_HEADER) instead of the AWK-driven
-    # generation path: the latter compiles a probe that #includes <zlib.h> at
-    # configure time, but zlib's CMake moves the generated zconf.h into its BINARY
-    # dir (off that probe's include path), so generation fails. The prebuilt config
-    # is the officially-supported no-AWK route and is functionally identical here.
-    if(NOT TARGET png_static)
-        set(PNG_SHARED OFF CACHE BOOL "" FORCE)
-        set(PNG_STATIC ON CACHE BOOL "" FORCE)
-        set(PNG_FRAMEWORK OFF CACHE BOOL "" FORCE)
-        set(PNG_TESTS OFF CACHE BOOL "" FORCE)
-        set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
-        set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
-        set(PNG_LIBCONF_HEADER "${_r2d_ui_libpng_src}/scripts/pnglibconf.h.prebuilt"
-            CACHE FILEPATH "" FORCE)
+    if(TARGET PNG::PNG)
+        set(_r2d_ui_png_target PNG::PNG)
+    elseif(TARGET png_static)
+        set(_r2d_ui_png_target png_static)
+    else()
+        set(_r2d_ui_zlib_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib")
+        set(_r2d_ui_libpng_src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/libpng")
+        if(NOT TARGET ZLIB::ZLIB)
+            if(NOT TARGET zlibstatic)
+                if(NOT EXISTS "${_r2d_ui_zlib_src}/CMakeLists.txt")
+                    message(FATAL_ERROR "zlib submodule is missing. Run git submodule update --init --recursive.")
+                endif()
+                set(ZLIB_BUILD_EXAMPLES OFF)
+                set(SKIP_INSTALL_ALL ON)
+                add_subdirectory("${_r2d_ui_zlib_src}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/zlib" EXCLUDE_FROM_ALL)
+            endif()
+            add_library(ZLIB::ZLIB ALIAS zlibstatic)
+        endif()
+        get_target_property(_r2d_ui_zlib_includes ZLIB::ZLIB INTERFACE_INCLUDE_DIRECTORIES)
+        if(_r2d_ui_zlib_includes)
+            list(GET _r2d_ui_zlib_includes 0 ZLIB_INCLUDE_DIR)
+        endif()
+        set(ZLIB_LIBRARY ZLIB::ZLIB)
+        if(NOT EXISTS "${_r2d_ui_libpng_src}/CMakeLists.txt")
+            message(FATAL_ERROR "libpng submodule is missing. Run git submodule update --init --recursive.")
+        endif()
+        set(PNG_SHARED OFF)
+        set(PNG_STATIC ON)
+        set(PNG_FRAMEWORK OFF)
+        set(PNG_TESTS OFF)
+        set(PNG_TOOLS OFF)
+        set(SKIP_INSTALL_ALL ON)
+        set(PNG_LIBCONF_HEADER "${_r2d_ui_libpng_src}/scripts/pnglibconf.h.prebuilt")
         add_subdirectory("${_r2d_ui_libpng_src}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/libpng" EXCLUDE_FROM_ALL)
+        set(_r2d_ui_png_target png_static)
     endif()
-
-    # The single libpng TU, behind an internal target. libpng/zlib headers reach it
-    # transitively from png_static; they are NOT propagated to consumers (PRIVATE),
-    # so the umbrella stays backend-free. Compiled with -Wall -Wextra (not the
-    # project -Werror/-Wpedantic) since it consumes third-party C headers.
     add_library(render2d_ui_png_runtime_support STATIC src/Native/PngDecodeRuntime.cpp)
+    add_library(Render2D::UI::PngSupport ALIAS render2d_ui_png_runtime_support)
     target_compile_features(render2d_ui_png_runtime_support PUBLIC cxx_std_23)
-    target_include_directories(render2d_ui_png_runtime_support PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${RENDER2D_UI_CORE_INCLUDE_DIR}"
-        "${RENDER2D_UI_FAST_MATH_INCLUDE_DIR}")
-    target_link_libraries(render2d_ui_png_runtime_support PRIVATE png_static)
+    target_link_libraries(render2d_ui_png_runtime_support PUBLIC Render2D::UI PRIVATE "${_r2d_ui_png_target}")
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options(render2d_ui_png_runtime_support PRIVATE -Wall -Wextra)
     elseif(MSVC)
@@ -109,45 +72,8 @@ if(RENDER2D_UI_BUILD_PNG_RUNTIME)
     endif()
 endif()
 
-# --- Vulkan image-upload runtime (UI gains the core GPU stack) --------------
-# The GPU half of the image pipeline (UI_DESIGN.md §9.1): decoded RGBA8 -> a
-# shader-sampled VkImage. This is the deliberate, one-way escalation off the lean
-# header-only world -- it pulls the core's full dependency graph (MemoryCenter +
-# Vulkan) by add_subdirectory'ing the Render2D submodule and linking
-# Render2D::Render2D, exactly the "switch to add_subdirectory(Render2D)" this
-# file's top comment anticipated.
-#
-# It is gated AND isolated: the lean render2d_ui INTERFACE target above is
-# untouched, so the pure-POD tests keep building with only fast_math + core
-# headers (no Vulkan SDK required). Only render2d_ui_vulkan_support -- and the one
-# test that links it -- ever sees Vulkan, the same isolation the single libpng TU
-# gets. Set OFF for a Vulkan-free configure.
-option(RENDER2D_UI_BUILD_VULKAN_RUNTIME "Build the Vulkan image-upload runtime (UiImageUploadRuntime); pulls the core Vulkan + MemoryCenter graph" ON)
-option(RENDER2D_UI_BUILD_FONT_RUNTIME "Build the FreeType + HarfBuzz + SheenBidi font runtime bridge (UiFontShapeRuntime) reusing Render2D core's render2d_font_runtime_support" ON)
-if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
-    if(NOT TARGET Render2D::Render2D)
-        # Consume the core by source. Reuse the core's font runtime (FreeType +
-        # HarfBuzz + SheenBidi) when RENDER2D_UI_BUILD_FONT_RUNTIME is ON and the
-        # core's submodules are checked out; keep tests/benchmarks/present OFF.
-        set(_r2d_ui_have_core_font_submodules OFF)
-        if(EXISTS "${_r2d_ui_default_core}/third_party/freetype/CMakeLists.txt"
-           AND EXISTS "${_r2d_ui_default_core}/third_party/harfbuzz/CMakeLists.txt"
-           AND EXISTS "${_r2d_ui_default_core}/third_party/sheenbidi/CMakeLists.txt")
-            set(_r2d_ui_have_core_font_submodules ON)
-        endif()
 
-        set(RENDER2D_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-        set(RENDER2D_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
-        if(RENDER2D_UI_BUILD_FONT_RUNTIME AND _r2d_ui_have_core_font_submodules)
-            set(RENDER2D_BUILD_FONT_RUNTIME ON CACHE BOOL "" FORCE)
-        else()
-            set(RENDER2D_BUILD_FONT_RUNTIME OFF CACHE BOOL "" FORCE)
-        endif()
-        set(RENDER2D_BUILD_PRESENT_HOST OFF CACHE BOOL "" FORCE)
-        set(RENDER2D_INSTALL OFF CACHE BOOL "" FORCE)
-        set(RENDER2D_REQUIRE_VULKAN ON CACHE BOOL "" FORCE)
-        add_subdirectory("${_r2d_ui_default_core}" "${CMAKE_CURRENT_BINARY_DIR}/_deps/render2d")
-    endif()
+if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
 
     # The UI's Vulkan-only face. The upload runtime is a header-only template, so
     # this is INTERFACE; it links the full core graph and adds the UI include dir.
@@ -158,18 +84,18 @@ if(RENDER2D_UI_BUILD_VULKAN_RUNTIME)
     target_compile_features(render2d_ui_vulkan_support INTERFACE cxx_std_23)
     target_include_directories(render2d_ui_vulkan_support INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_link_libraries(render2d_ui_vulkan_support INTERFACE Render2D::Render2D)
+    target_link_libraries(render2d_ui_vulkan_support INTERFACE Render2D::UI Render2D::Render2D)
 
     # The UI's FreeType + HarfBuzz + SheenBidi face (decision #40). Reuses the
     # core's render2d_font_runtime_support directly without duplicating any
     # font submodule in ui/. Isolated from the lean render2d_ui and UI.hpp.
-    if(RENDER2D_UI_BUILD_FONT_RUNTIME AND TARGET render2d_font_runtime_support)
+    if(RENDER2D_UI_BUILD_FONT_RUNTIME)
         add_library(render2d_ui_font_support INTERFACE)
         add_library(Render2D::UI::FontSupport ALIAS render2d_ui_font_support)
         target_compile_features(render2d_ui_font_support INTERFACE cxx_std_23)
         target_include_directories(render2d_ui_font_support INTERFACE
             "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_link_libraries(render2d_ui_font_support INTERFACE render2d_font_runtime_support)
+        target_link_libraries(render2d_ui_font_support INTERFACE Render2D::UI::VulkanSupport Render2D::FontSupport)
     endif()
 endif()
 
@@ -181,7 +107,7 @@ elseif(MSVC)
 endif()
 
 # --- tests ------------------------------------------------------------------
-option(RENDER2D_UI_BUILD_TESTS "Build Render2D::UI tests" ON)
+option(RENDER2D_UI_BUILD_TESTS "Build Render2D::UI tests" ${PROJECT_IS_TOP_LEVEL})
 if(RENDER2D_UI_BUILD_TESTS)
     enable_testing()
 
@@ -621,10 +547,10 @@ endif()
 # it demonstrates the layout systems' output, not the GPU render path (that is
 # what the render2d.ui.*_render / *_upload tests prove). Registered as a CTest
 # case so bit-rot in the example fails the suite.
-option(RENDER2D_UI_BUILD_EXAMPLES "Build Render2D::UI examples" ON)
+option(RENDER2D_UI_BUILD_EXAMPLES "Build Render2D::UI examples" ${PROJECT_IS_TOP_LEVEL})
 if(RENDER2D_UI_BUILD_EXAMPLES AND RENDER2D_UI_BUILD_PNG_RUNTIME)
     add_executable(render2d_ui_grid_showcase examples/grid_showcase.cpp)
-    target_link_libraries(render2d_ui_grid_showcase PRIVATE render2d_ui png_static)
+    target_link_libraries(render2d_ui_grid_showcase PRIVATE render2d_ui "${_r2d_ui_png_target}")
     target_compile_options(render2d_ui_grid_showcase PRIVATE ${_r2d_ui_warn})
     if(RENDER2D_UI_BUILD_TESTS)
         add_test(NAME render2d.ui.example_grid_showcase
@@ -634,7 +560,7 @@ if(RENDER2D_UI_BUILD_EXAMPLES AND RENDER2D_UI_BUILD_PNG_RUNTIME)
     # Alpha-blend showcase (decision #27): paint order + multiply-down opacity
     # + premultiplied sprites, composited CPU-side with the GPU's blend math.
     add_executable(render2d_ui_alpha_blend_showcase examples/alpha_blend_showcase.cpp)
-    target_link_libraries(render2d_ui_alpha_blend_showcase PRIVATE render2d_ui png_static)
+    target_link_libraries(render2d_ui_alpha_blend_showcase PRIVATE render2d_ui "${_r2d_ui_png_target}")
     target_compile_options(render2d_ui_alpha_blend_showcase PRIVATE ${_r2d_ui_warn})
     if(RENDER2D_UI_BUILD_TESTS)
         add_test(NAME render2d.ui.example_alpha_blend_showcase

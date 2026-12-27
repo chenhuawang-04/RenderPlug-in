@@ -2,7 +2,7 @@
 
 Render2D::UI is a C++23, **header-only `INTERFACE` library** (`Render2D::UI`) of generic,
 Strict-POD UI components and span-only systems built on top of
-[Render2D](https://github.com/chenhuawang-04/Render2D). HTML elements degrade to bare
+[Render2D](https://github.com/chenhuawang-04/Render). HTML elements degrade to bare
 entities; CSS properties degrade to components; layout, style, paint, text, animation,
 event routing, and media (image/audio/video) are pure systems over caller-owned spans.
 The design baseline is [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md).
@@ -13,18 +13,32 @@ The design baseline is [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md).
 
 ## Dependencies
 
-| Dependency | How resolved | Override |
-| --- | --- | --- |
-| Render2D core headers | sibling checkout `../Render2D/include` (default) | `RENDER2D_UI_CORE_INCLUDE_DIR` |
-| Render2D core tests (support harness) | sibling checkout `../Render2D/tests` (default) | `RENDER2D_UI_CORE_TEST_DIR` |
-| fast_math (`MMath`) headers | `E:/Project/MelosyneTest/Math/fast_math/include` (default) | `RENDER2D_UI_FAST_MATH_INCLUDE_DIR` |
-| zlib + libpng | pinned git submodules under `third_party/` (`git submodule update --init --recursive`) | tier-1 target reuse (`zlibstatic` / `png_static`) |
+This library is published at https://github.com/chenhuawang-04/RenderPlug-in.
+All source dependencies are pinned submodules:
 
-The optional Vulkan runtime (`RENDER2D_UI_BUILD_VULKAN_RUNTIME=ON`, default) additionally
-`add_subdirectory`s the sibling core checkout, whose own three-tier resolver provides
-MemoryCenter / fast_math / McVector / ThreadCenter and requires the Vulkan SDK
-(`find_package(Vulkan)`; set the standard `VULKAN_SDK` env var). Set the option `OFF`
-for a Vulkan-free configure — the lean target and the pure-POD tests never see Vulkan.
+| Submodule | Responsibility |
+| --- | --- |
+| third_party/Render | compatible Render implementation and its recursive dependencies |
+| third_party/zlib | PNG compression |
+| third_party/libpng | PNG decode runtime |
+
+```sh
+git clone --recurse-submodules https://github.com/chenhuawang-04/RenderPlug-in.git
+cd RenderPlug-in
+git submodule update --init --recursive
+```
+
+`Render2D::UI` links the lightweight `Render2D::Headers` target. There are no
+injected sibling include directories or machine-specific math paths.
+`RENDER2D_UI_BUILD_VULKAN_RUNTIME=OFF` avoids the full core dependency graph.
+Optional `Render2D::UI::VulkanSupport`, `FontSupport` and `PngSupport` targets
+opt into their backends separately. CMake never downloads dependencies.
+
+A host that adds Render first has its targets reused. Joint source development
+can override `RENDER2D_UI_CORE_SOURCE_DIR`; its default is the Render submodule,
+not a sibling checkout. Tests alone use matching core fixtures through
+`RENDER2D_UI_CORE_TEST_DIR`. Parent-provided PNG/ZLIB targets may also be reused.
+See `docs/DEPENDENCIES.md` for ownership and version-update rules.
 
 ## Build & test
 
@@ -67,14 +81,10 @@ bash scripts/scan_constraints.sh
 
 ## Continuous integration
 
-`.github/workflows/ci.yml`, two tiers mirroring the core:
-
-- **portable-checks** (hosted, every push/PR): constraint scan, conflict-marker scan,
-  `CMakePresets.json` validity — no dependencies, no build.
-- **full-build** (hosted, pushes to master + manual): checks out the pinned core
-  (`v0.1.0`) and fast_math as siblings, then configure → build → `ctest` for **both**
-  presets, plus clang-tidy and the constraint scan. No GPU on hosted runners, so
-  device-gated tests skip (green ≠ GPU paths exercised).
+`.github/workflows/ci.yml` runs portable constraint and preset checks.
+The build matrix checks out all submodules recursively and builds both lean
+and full presets using the pinned Render dependency. GPU tests follow their
+device availability rules on hosted runners.
 
 ## Conventions
 
